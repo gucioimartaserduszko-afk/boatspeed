@@ -2,6 +2,7 @@ package pl.boatspeed;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -23,6 +24,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -83,9 +85,13 @@ public class BoatSpeedMod implements ClientModInitializer {
         cfgFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-configs.dat");
         loadConfigs();
         if (!configs.isEmpty()) selectConfig(configs.size() - 1);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(c -> {
+            if (recording) stopRecording(c);
+            saveConfigs();
+        });
         ClientTickEvents.END_CLIENT_TICK.register(BoatSpeedMod::tick);
         HudRenderCallback.EVENT.register(BoatSpeedMod::renderHud);
-        WorldRenderEvents.AFTER_TRANSLUCENT.register(TrailRenderer::render);
+        WorldRenderEvents.AFTER_ENTITIES.register(TrailRenderer::render);
     }
 
     private static KeyBinding reg(String name, int key) {
@@ -215,7 +221,8 @@ public class BoatSpeedMod implements ClientModInitializer {
         try {
             if (cfgFile == null) return;
             Files.createDirectories(cfgFile.getParent());
-            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(cfgFile)))) {
+            Path tmp = cfgFile.resolveSibling(cfgFile.getFileName() + ".tmp");
+            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                 out.writeInt(1);
                 out.writeInt(configs.size());
                 for (Cfg c : configs) {
@@ -229,6 +236,7 @@ public class BoatSpeedMod implements ClientModInitializer {
                     }
                 }
             }
+            Files.move(tmp, cfgFile, StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception ignored) {
         }
     }
@@ -342,7 +350,11 @@ public class BoatSpeedMod implements ClientModInitializer {
         while (toggleRecord.wasPressed()) toggleRecord();
         while (toggleFollow.wasPressed()) toggleFollow();
 
-        if (mc.player == null) return;
+        if (mc.player == null) {
+            if (recording) stopRecording(mc);
+            following = false;
+            return;
+        }
         if (showTrail && showParticles && mc.world != null && (tickCounter++ & 1) == 0) spawnTrailParticles(mc);
         AbstractBoatEntity boat = currentBoat(mc);
 

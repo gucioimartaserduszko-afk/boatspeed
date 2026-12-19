@@ -171,6 +171,13 @@ public class BoatSpeedScreen extends Screen {
         }
     }
 
+    private void drawPlay(DrawContext c, int cx, int cy, int color) {
+        for (int k = 0; k < 5; k++) {
+            int half = 4 - k;
+            c.fill(cx - 2 + k, cy - half, cx - 1 + k, cy + half + 1, color);
+        }
+    }
+
     private void drawPencil(DrawContext c, int cx, int cy, int color) {
         for (int i = 0; i <= 6; i++) {
             c.fill(cx - 4 + i, cy + 3 - i, cx - 2 + i, cy + 4 - i, color);
@@ -231,15 +238,17 @@ public class BoatSpeedScreen extends Screen {
             }
             rounded(c, rx, ry, rw, rh, active ? 0xFF3A1F6B : (hover ? ROW_H : ROW));
             if (active) c.fill(rx, ry + 1, rx + 2, ry + rh - 1, ACCENT_L);
-            c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(list.get(i).name, rw - 54), rx + 8, ry + 6,
+            c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(list.get(i).name, rw - 74), rx + 8, ry + 6,
                     active ? 0xFFFFFFFF : TEXT);
-            int pxx = rx + rw - 38, xxx = rx + rw - 19, by = ry + 1;
+            int ppx = rx + rw - 57, pxx = rx + rw - 38, xxx = rx + rw - 19, by = ry + 1;
+            boolean hg = in(mx, my, ppx, by, 17, 17);
             boolean hp = in(mx, my, pxx, by, 17, 17), hx = in(mx, my, xxx, by, 17, 17);
+            drawPlay(c, ppx + 8, by + 8, hg ? 0xFFFFFFFF : 0xFF7CFC9A);
             drawPencil(c, pxx + 8, by + 8, hp ? 0xFFFFFFFF : ACCENT_L);
             drawX(c, xxx + 8, by + 8, hx ? 0xFFFF5C84 : DIM);
         }
 
-        String hint = renameIdx >= 0 ? "Enter = zapisz   Esc = anuluj" : "Klik = wybierz trasę";
+        String hint = renameIdx >= 0 ? "Enter = zapisz   Esc = anuluj" : "Klik = wybierz   zielony = jedź";
         c.drawCenteredTextWithShadow(textRenderer, hint, x0 + CW / 2, py + H - 16, DIM);
     }
 
@@ -270,8 +279,13 @@ public class BoatSpeedScreen extends Screen {
             if (!in(mx, my, rx, ry, rw, rh)) continue;
             if (i == renameIdx) return true; // klik w pole nazwy
             if (renameIdx >= 0) commitRename();
-            int pxx = rx + rw - 38, xxx = rx + rw - 19, by = ry + 1;
-            if (in(mx, my, xxx, by, 17, 17)) {
+            int ppx = rx + rw - 57, pxx = rx + rw - 38, xxx = rx + rw - 19, by = ry + 1;
+            if (in(mx, my, ppx, by, 17, 17)) {
+                // UŻYJ: wybierz trasę i od razu jedź (trzeba siedzieć w łódce)
+                BoatSpeedMod.selectConfig(i);
+                BoatSpeedMod.toggleFollow();
+                if (BoatSpeedMod.following) close();
+            } else if (in(mx, my, xxx, by, 17, 17)) {
                 BoatSpeedMod.deleteConfig(i);
             } else if (in(mx, my, pxx, by, 17, 17)) {
                 renameIdx = i;
