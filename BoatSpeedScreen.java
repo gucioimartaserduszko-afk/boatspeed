@@ -6,19 +6,19 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 public class BoatSpeedScreen extends Screen {
-    private static final int W = 260, H = 314;
-    private static final int CW = 200, GAP = 6; // panel konfigów obok głównego
+    private static final int W = 360, H = 314;
+    private static final int CW = 220, GAP = 6; // panel konfigów obok głównego
     private static final int CFG_TOP = 64, ROWH = 24;
 
-    private static final int BG = 0xF0150B26;
-    private static final int BORDER = 0xFF9D4EDD;
-    private static final int ACCENT = 0xFF9D4EDD;
-    private static final int ACCENT_L = 0xFFC77DFF;
-    private static final int OFF = 0xFF3C2A5C;
-    private static final int ROW = 0xFF21123D;
-    private static final int ROW_H = 0xFF2D1A52;
-    private static final int TEXT = 0xFFEBDDFF;
-    private static final int DIM = 0xFF9C86C4;
+    private static final int BG = 0xE51D2022;
+    private static final int BORDER = 0xFF111416;
+    private static final int ACCENT = 0xFF28A9D4;
+    private static final int ACCENT_L = 0xFF62D4F5;
+    private static final int OFF = 0xFF41494B;
+    private static final int ROW = 0xB52A3031;
+    private static final int ROW_H = 0xE53B4648;
+    private static final int TEXT = 0xFFF0F2F2;
+    private static final int DIM = 0xFF9AA5A7;
 
     // pozycje Y względem górnej krawędzi panelu
     private static final int Y_SPEED = 44, Y_SLIDER = 74, Y_GHOST = 112, Y_TRAIL = 142, Y_LAPS = 172,
@@ -63,7 +63,7 @@ public class BoatSpeedScreen extends Screen {
     }
 
     private void toggleRow(DrawContext c, int mx, int my, int y, String label, boolean on) {
-        int x = px + 14, w = W - 28, h = 24;
+        int x = px + 98, w = W - 112, h = 24;
         rounded(c, x, y, w, h, in(mx, my, x, y, w, h) ? ROW_H : ROW);
         c.drawTextWithShadow(textRenderer, label, x + 10, y + 8, TEXT);
         int sx = x + w - 46, sy = y + 5;
@@ -73,14 +73,14 @@ public class BoatSpeedScreen extends Screen {
     }
 
     private void button(DrawContext c, int mx, int my, int y, String label, int color, int hover, boolean enabled) {
-        int x = px + 14, w = W - 28, h = 26;
+        int x = px + 98, w = W - 112, h = 26;
         int col = !enabled ? OFF : (in(mx, my, x, y, w, h) ? hover : color);
         rounded(c, x, y, w, h, col);
-        c.drawCenteredTextWithShadow(textRenderer, label, px + W / 2, y + 9, enabled ? 0xFFFFFFFF : DIM);
+        c.drawCenteredTextWithShadow(textRenderer, label, px + 98 + (W - 112) / 2, y + 9, enabled ? 0xFFFFFFFF : DIM);
     }
 
-    private int sliderTrackX() { return px + 24; }
-    private int sliderTrackW() { return W - 48; }
+    private int sliderTrackX() { return px + 108; }
+    private int sliderTrackW() { return W - 132; }
 
     private void setSliderFromMouse(double mx) {
         double t = (mx - sliderTrackX()) / sliderTrackW();
@@ -93,19 +93,30 @@ public class BoatSpeedScreen extends Screen {
 
     @Override
     public void render(DrawContext c, int mx, int my, float delta) {
-        c.fillGradient(0, 0, width, height, 0xC00B0418, 0xC01A0836);
+        c.fill(0, 0, width, height, 0x50000000);
 
         rounded(c, px - 2, py - 2, W + 4, H + 4, BORDER);
         rounded(c, px, py, W, H, BG);
 
-        c.fillGradient(px + 2, py + 2, px + W - 2, py + 32, 0xFF5A189A, 0xFF3C096C);
-        c.fill(px + 2, py + 32, px + W - 2, py + 34, ACCENT_L);
-        c.drawCenteredTextWithShadow(textRenderer, "BOAT SPEED", px + W / 2, py + 12, 0xFFFFFFFF);
+        c.fill(px + 2, py + 2, px + W - 2, py + 34, 0xFF252A2C);
+        c.fill(px + 2, py + 33, px + W - 2, py + 34, ACCENT);
+        c.fill(px + 12, py + 9, px + 28, py + 25, ACCENT);
+        c.drawCenteredTextWithShadow(textRenderer, "B", px + 20, py + 12, 0xFFFFFFFF);
+        c.drawTextWithShadow(textRenderer, "BOAT SPEED", px + 36, py + 12, 0xFFFFFFFF);
+        c.drawTextWithShadow(textRenderer, "×", px + W - 18, py + 11, TEXT);
+
+        // lewy pasek nawigacji w stylu Badlion Client
+        c.fill(px + 2, py + 35, px + 88, py + H - 2, 0xB51A1E20);
+        rounded(c, px + 8, py + 46, 74, 24, ACCENT);
+        c.drawCenteredTextWithShadow(textRenderer, "Opcje", px + 45, py + 54, 0xFFFFFFFF);
+        c.drawCenteredTextWithShadow(textRenderer, "Boat Speed", px + 45, py + 83, TEXT);
+        c.drawCenteredTextWithShadow(textRenderer, "Trasy", px + 45, py + 103, DIM);
+        c.drawTextWithShadow(textRenderer, "PRAWY SHIFT", px + 10, py + H - 18, DIM);
 
         toggleRow(c, mx, my, py + Y_SPEED, "Boat Speed", BoatSpeedMod.speedEnabled);
 
         // suwak
-        int sx = px + 14, sy = py + Y_SLIDER, sw = W - 28, sh = 32;
+        int sx = px + 98, sy = py + Y_SLIDER, sw = W - 112, sh = 32;
         rounded(c, sx, sy, sw, sh, ROW);
         c.drawTextWithShadow(textRenderer, "Prędkość", sx + 10, sy + 6, TEXT);
         String val = String.format("%.2f b/tick", BoatSpeedMod.speed);
@@ -122,7 +133,7 @@ public class BoatSpeedScreen extends Screen {
         toggleRow(c, mx, my, py + Y_TRAIL, "Trail (ślad trasy)", BoatSpeedMod.showTrail);
 
         // okrążenia
-        int lx = px + 14, ly = py + Y_LAPS, lw = W - 28;
+        int lx = px + 98, ly = py + Y_LAPS, lw = W - 112;
         rounded(c, lx, ly, lw, 24, ROW);
         c.drawTextWithShadow(textRenderer, "Okrążenia", lx + 10, ly + 8, TEXT);
         int bxm = lx + lw - 74, bxp = lx + lw - 24;
@@ -135,8 +146,8 @@ public class BoatSpeedScreen extends Screen {
                 (bxm + 16 + bxp) / 2, ly + 8, ACCENT_L);
 
         // sekcja nagrywania
-        c.drawTextWithShadow(textRenderer, "NAGRYWANIE", px + 16, py + Y_SECTION, DIM);
-        c.fill(px + 16 + textRenderer.getWidth("NAGRYWANIE") + 6, py + Y_SECTION + 4, px + W - 16, py + Y_SECTION + 5, OFF);
+        c.drawTextWithShadow(textRenderer, "NAGRYWANIE", px + 100, py + Y_SECTION, DIM);
+        c.fill(px + 100 + textRenderer.getWidth("NAGRYWANIE") + 6, py + Y_SECTION + 4, px + W - 16, py + Y_SECTION + 5, OFF);
 
         String recLabel = BoatSpeedMod.recording
                 ? "STOP   " + BoatSpeedMod.fmt(BoatSpeedMod.recordingElapsedMs())
@@ -154,7 +165,7 @@ public class BoatSpeedScreen extends Screen {
         String info = BoatSpeedMod.frameCount() > 0
                 ? "Trasa: " + BoatSpeedMod.fmt(BoatSpeedMod.frameCount() * 50L)
                 : "Brak nagrania";
-        c.drawCenteredTextWithShadow(textRenderer, info, px + W / 2, py + Y_INFO, DIM);
+        c.drawCenteredTextWithShadow(textRenderer, info, px + 98 + (W - 112) / 2, py + Y_INFO, DIM);
 
         renderConfigs(c, mx, my);
     }
@@ -190,7 +201,7 @@ public class BoatSpeedScreen extends Screen {
         int x0 = cx();
         rounded(c, x0 - 2, py - 2, CW + 4, H + 4, BORDER);
         rounded(c, x0, py, CW, H, BG);
-        c.fillGradient(x0 + 2, py + 2, x0 + CW - 2, py + 32, 0xFF5A189A, 0xFF3C096C);
+        c.fill(x0 + 2, py + 2, x0 + CW - 2, py + 32, 0xFF252A2C);
         c.fill(x0 + 2, py + 32, x0 + CW - 2, py + 34, ACCENT_L);
         c.drawCenteredTextWithShadow(textRenderer, "KONFIGI (" + BoatSpeedMod.configs.size() + ")", x0 + CW / 2, py + 12, 0xFFFFFFFF);
 
@@ -305,7 +316,7 @@ public class BoatSpeedScreen extends Screen {
     public boolean mouseClicked(double mx, double my, int button) {
         if (button == 0 && clickConfigs(mx, my)) return true;
         if (button == 0) {
-            int x = px + 14, w = W - 28;
+            int x = px + 98, w = W - 112;
             if (in(mx, my, x, py + Y_SPEED, w, 24)) {
                 BoatSpeedMod.speedEnabled = !BoatSpeedMod.speedEnabled;
                 return true;
