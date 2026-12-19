@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "boatspeed",
+  "version": "${version}",
+  "name": "Boat Speed",
+  "description": "Boat speed, no wall bounce, record and follow.",
+  "environment": "client",
+  "entrypoints": { "client": ["pl.boatspeed.BoatSpeedMod"] },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "~1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
