@@ -55,7 +55,7 @@ public class BoatSpeedMod implements ClientModInitializer {
     public static final List<Cfg> configs = new ArrayList<>();
     public static int activeCfg = -1;          // która trasa jest wybrana (-1 = brak)
     public static boolean pendingRename = false; // po nagraniu: menu od razu pyta o nazwę
-    public static boolean showParticles = true;  // fioletowe cząsteczki wzdłuż trasy (zapasowy ślad)
+    public static boolean showParticles = false;  // fioletowe cząsteczki wzdłuż trasy (zapasowy ślad)
     private static Path cfgFile;
     private static int tickCounter = 0;
 
@@ -74,7 +74,7 @@ public class BoatSpeedMod implements ClientModInitializer {
     private static int lostTicks = 0;
     private static AbstractBoatEntity lastBoat = null;
 
-    private static KeyBinding openGui, toggleSpeed, toggleRecord, toggleFollow;
+    private static KeyBinding openGui, toggleSpeed, toggleRecord, toggleFollow, toggleAuto;
 
     @Override
     public void onInitializeClient() {
@@ -82,6 +82,7 @@ public class BoatSpeedMod implements ClientModInitializer {
         toggleSpeed = reg("key.boatspeed.speed", GLFW.GLFW_KEY_UNKNOWN);
         toggleRecord = reg("key.boatspeed.record", GLFW.GLFW_KEY_UNKNOWN);
         toggleFollow = reg("key.boatspeed.follow", GLFW.GLFW_KEY_UNKNOWN);
+        toggleAuto = reg("key.boatspeed.auto", GLFW.GLFW_KEY_UNKNOWN);
         cfgFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-configs.dat");
         loadConfigs();
         if (!configs.isEmpty()) selectConfig(configs.size() - 1);
@@ -122,6 +123,7 @@ public class BoatSpeedMod implements ClientModInitializer {
     public static void toggleRecord() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (!recording) {
+            AutoPilot.active = false;
             if (currentBoat(mc) == null) {
                 msg(mc, "Najpierw wsiądź do łódki");
                 return;
@@ -279,6 +281,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             msg(mc, "Najpierw wsiądź do łódki");
             return;
         }
+        AutoPilot.active = false;
         if (recording) {
             stopRecording(mc);
         }
@@ -324,6 +327,9 @@ public class BoatSpeedMod implements ClientModInitializer {
             text = "Okrążenie " + laps + "   "
                     + fmt(Math.floorMod(prog, n) * 50L) + " / " + fmt(n * 50L);
             color = 0xFFD9A6FF;
+        } else if (AutoPilot.active) {
+            text = String.format("AUTO  %.2f b/tick", AutoPilot.curSpeed);
+            color = 0xFF9CFFC2;
         } else {
             return;
         }
@@ -349,10 +355,12 @@ public class BoatSpeedMod implements ClientModInitializer {
         }
         while (toggleRecord.wasPressed()) toggleRecord();
         while (toggleFollow.wasPressed()) toggleFollow();
+        while (toggleAuto.wasPressed()) AutoPilot.toggle();
 
         if (mc.player == null) {
             if (recording) stopRecording(mc);
             following = false;
+            AutoPilot.active = false;
             return;
         }
         if (showTrail && showParticles && mc.world != null && (tickCounter++ & 1) == 0) spawnTrailParticles(mc);
@@ -365,11 +373,19 @@ public class BoatSpeedMod implements ClientModInitializer {
         if (boat == null) {
             stopRecording(mc);
             following = false;
+            AutoPilot.active = false;
+            AutoPilot.path.clear();
             return;
         }
 
         boat.noClip = ghostWalls;
         boat.setNoGravity(ghostWalls);
+
+        if (AutoPilot.active) {
+            following = false;
+            AutoPilot.tick(mc, boat);
+            return;
+        }
 
         if (following) {
             follow(mc, boat);

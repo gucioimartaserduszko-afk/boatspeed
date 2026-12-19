@@ -21,8 +21,8 @@ public class TrailRenderer {
     public static void render(WorldRenderContext ctx) {
         if (!BoatSpeedMod.showTrail) return;
         List<BoatSpeedMod.Frame> frames = BoatSpeedMod.frames;
-        int n = frames.size();
-        if (n < 2) return;
+        List<BoatSpeedMod.Frame> auto = AutoPilot.path;
+        if (frames.size() < 2 && auto.size() < 2) return;
         VertexConsumerProvider consumers = ctx.consumers();
         if (consumers == null) return;
         MatrixStack ms = ctx.matrixStack();
@@ -30,13 +30,19 @@ public class TrailRenderer {
         Vec3d cam = ctx.camera().getPos();
 
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getDebugQuads());
+        line(vc, m, cam, frames, 190, 120, 255);   // nagrana trasa (Follow) - cienka linia
+        line(vc, m, cam, auto, 120, 255, 170);     // trasa wyznaczana na żywo przez AUTO
+    }
+
+    private static void line(VertexConsumer vc, Matrix4f m, Vec3d cam, List<BoatSpeedMod.Frame> pts,
+                             int r, int g, int b) {
+        int n = pts.size();
         for (int i = 0; i < n - 1; i++) {
-            BoatSpeedMod.Frame a = frames.get(i);
-            BoatSpeedMod.Frame f = frames.get(i + 1);
+            BoatSpeedMod.Frame a = pts.get(i);
+            BoatSpeedMod.Frame f = pts.get(i + 1);
             double dx = a.x() - cam.x, dz = a.z() - cam.z;
             if (dx * dx + dz * dz > RANGE2) continue;
-            ribbon(vc, m, cam, a, f, 0.55, 0.15, 157, 78, 221, 220);   // szeroka wstęga
-            ribbon(vc, m, cam, a, f, 0.14, 0.17, 235, 190, 255, 255);  // jasna linia środkowa
+            ribbon(vc, m, cam, a, f, 0.06, 0.12, r, g, b, 255);
         }
     }
 
@@ -45,7 +51,7 @@ public class TrailRenderer {
                                double half, double yo, int r, int g, int bl, int al) {
         double dx = f.x() - a.x(), dz = f.z() - a.z();
         double len = Math.hypot(dx, dz);
-        if (len < 1e-4 || len > 8.0) return;
+        if (len < 1e-4 || len > 12.0) return;
         double px = -dz / len * half, pz = dx / len * half;
 
         float ax = (float) (a.x() - cam.x), ay = (float) (a.y() + yo - cam.y), az = (float) (a.z() - cam.z);
