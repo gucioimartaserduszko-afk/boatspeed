@@ -30,8 +30,8 @@ public class TrailRenderer {
         Vec3d cam = ctx.camera().getPos();
 
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getDebugQuads());
-        line(vc, m, cam, frames, 190, 120, 255);   // nagrana trasa (Follow) - cienka linia
-        line(vc, m, cam, auto, 120, 255, 170);     // trasa wyznaczana na żywo przez AUTO
+        line(vc, m, cam, frames, 110, 210, 255);   // nagrana trasa (Follow) - cienka jasna linia
+        line(vc, m, cam, auto, 120, 255, 235);     // trasa wyznaczana na żywo przez AUTO
     }
 
     private static void line(VertexConsumer vc, Matrix4f m, Vec3d cam, List<BoatSpeedMod.Frame> pts,

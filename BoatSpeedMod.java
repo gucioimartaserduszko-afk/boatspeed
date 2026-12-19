@@ -18,6 +18,8 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -26,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Properties;
 import java.util.List;
 
 public class BoatSpeedMod implements ClientModInitializer {
@@ -57,6 +60,8 @@ public class BoatSpeedMod implements ClientModInitializer {
     public static boolean pendingRename = false; // po nagraniu: menu od razu pyta o nazwę
     public static boolean showParticles = false;  // fioletowe cząsteczki wzdłuż trasy (zapasowy ślad)
     private static Path cfgFile;
+    private static Path setFile;
+    public static final List<String> history = new ArrayList<>(); // dziennik zdarzeń (zakładka Historia)
     private static int tickCounter = 0;
 
     static final List<Frame> frames = new ArrayList<>();
@@ -84,15 +89,28 @@ public class BoatSpeedMod implements ClientModInitializer {
         toggleFollow = reg("key.boatspeed.follow", GLFW.GLFW_KEY_UNKNOWN);
         toggleAuto = reg("key.boatspeed.auto", GLFW.GLFW_KEY_UNKNOWN);
         cfgFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-configs.dat");
+        setFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-settings.properties");
+        loadSettings();
         loadConfigs();
         if (!configs.isEmpty()) selectConfig(configs.size() - 1);
         ClientLifecycleEvents.CLIENT_STOPPING.register(c -> {
             if (recording) stopRecording(c);
             saveConfigs();
+            saveSettings();
         });
         ClientTickEvents.END_CLIENT_TICK.register(BoatSpeedMod::tick);
         HudRenderCallback.EVENT.register(BoatSpeedMod::renderHud);
         WorldRenderEvents.AFTER_ENTITIES.register(TrailRenderer::render);
+    }
+
+    /** Numer wersji moda (pokazywany w menu, żeby od razu widać, czy gra używa nowego jara). */
+    public static String version() {
+        try {
+            return FabricLoader.getInstance().getModContainer("boatspeed")
+                    .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
+        } catch (Exception e) {
+            return "?";
+        }
     }
 
     private static KeyBinding reg(String name, int key) {
@@ -298,8 +316,52 @@ public class BoatSpeedMod implements ClientModInitializer {
         following = true;
     }
 
-    private static void msg(MinecraftClient mc, String s) {
+    public static void msg(MinecraftClient mc, String s) {
         if (mc.player != null) mc.player.sendMessage(Text.literal("[BoatSpeed] " + s), true);
+        log(s);
+    }
+
+    public static void log(String s) {
+        String t = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
+        history.add(0, t + "  " + s);
+        while (history.size() > 100) history.remove(history.size() - 1);
+    }
+
+    // ---------- ustawienia (zapis na dysku) ----------
+
+    private static double num(Properties p, String k, double def) {
+        try { return Double.parseDouble(p.getProperty(k, String.valueOf(def))); } catch (Exception e) { return def; }
+    }
+
+    public static void loadSettings() {
+        try {
+            if (setFile == null || !Files.exists(setFile)) return;
+            Properties p = new Properties();
+            try (InputStream in = Files.newInputStream(setFile)) { p.load(in); }
+            speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, num(p, "speed", speed)));
+            lapTarget = (int) Math.max(0, Math.min(99, num(p, "lapTarget", lapTarget)));
+            showTrail = Boolean.parseBoolean(p.getProperty("showTrail", String.valueOf(showTrail)));
+            showParticles = Boolean.parseBoolean(p.getProperty("showParticles", String.valueOf(showParticles)));
+            AutoPilot.maxTurnDeg = Math.max(6, Math.min(30, num(p, "autoTurn", AutoPilot.maxTurnDeg)));
+            AutoPilot.cornerSlow = Math.max(0, Math.min(1, num(p, "autoSlow", AutoPilot.cornerSlow)));
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void saveSettings() {
+        try {
+            if (setFile == null) return;
+            Files.createDirectories(setFile.getParent());
+            Properties p = new Properties();
+            p.setProperty("speed", String.valueOf(speed));
+            p.setProperty("lapTarget", String.valueOf(lapTarget));
+            p.setProperty("showTrail", String.valueOf(showTrail));
+            p.setProperty("showParticles", String.valueOf(showParticles));
+            p.setProperty("autoTurn", String.valueOf(AutoPilot.maxTurnDeg));
+            p.setProperty("autoSlow", String.valueOf(AutoPilot.cornerSlow));
+            try (OutputStream out = Files.newOutputStream(setFile)) { p.store(out, "shooters.mods boat"); }
+        } catch (Exception ignored) {
+        }
     }
 
     private static void release(AbstractBoatEntity b) {

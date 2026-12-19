@@ -4,7 +4,6 @@ import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.vehicle.AbstractBoatEntity;
-import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
@@ -19,6 +18,8 @@ import java.util.List;
 public class AutoPilot {
     public static boolean active = false;
     public static double curSpeed = 0;
+    public static double maxTurnDeg = 14;   // jak szybko wolno skręcać (°/tick) - suwak w menu
+    public static double cornerSlow = 0.7;  // jak mocno zwalniać w zakrętach (0-1) - suwak w menu
     /** Wyznaczona trasa przed łódką (do rysowania linii). */
     public static final List<BoatSpeedMod.Frame> path = new ArrayList<>();
 
@@ -66,7 +67,7 @@ public class AutoPilot {
     }
 
     private static void say(MinecraftClient mc, String s) {
-        if (mc.player != null) mc.player.sendMessage(Text.literal("[BoatSpeed] " + s), true);
+        BoatSpeedMod.msg(mc, s);
     }
 
     // ---------- czytanie świata ----------
@@ -170,7 +171,7 @@ public class AutoPilot {
                 BoatSpeedMod.Frame a1 = path.get(idx), a2 = path.get(far);
                 curv = Math.max(curv, Math.abs(wrap(Math.atan2(a2.z() - a1.z(), a2.x() - a1.x()) - heading)));
             }
-            target *= clamp(1.0 - curv / (Math.PI / 2) * 0.7, 0.35, 1.0);
+            target *= clamp(1.0 - curv / (Math.PI / 2) * cornerSlow, 0.3, 1.0);
             if (n < 5) target *= 0.5; // ściana blisko przed nami
         } else {
             target = 0;
@@ -180,7 +181,7 @@ public class AutoPilot {
             }
         }
 
-        double maxTurn = Math.toRadians(14);
+        double maxTurn = Math.toRadians(maxTurnDeg);
         heading += clamp(wrap(ang - heading), -maxTurn, maxTurn);
         curSpeed = Math.max(0, curSpeed + clamp(target - curSpeed, -0.25, 0.08));
 
