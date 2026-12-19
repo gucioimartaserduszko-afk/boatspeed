@@ -6,7 +6,7 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 public class BoatSpeedScreen extends Screen {
-    private static final int W = 260, H = 284;
+    private static final int W = 260, H = 314;
 
     private static final int BG = 0xF0150B26;
     private static final int BORDER = 0xFF9D4EDD;
@@ -19,8 +19,8 @@ public class BoatSpeedScreen extends Screen {
     private static final int DIM = 0xFF9C86C4;
 
     // pozycje Y względem górnej krawędzi panelu
-    private static final int Y_SPEED = 44, Y_SLIDER = 74, Y_GHOST = 112, Y_TRAIL = 142,
-            Y_SECTION = 180, Y_REC = 194, Y_FOLLOW = 226, Y_INFO = 260;
+    private static final int Y_SPEED = 44, Y_SLIDER = 74, Y_GHOST = 112, Y_TRAIL = 142, Y_LAPS = 172,
+            Y_SECTION = 210, Y_REC = 224, Y_FOLLOW = 256, Y_INFO = 290;
 
     private int px, py;
     private boolean drag = false;
@@ -110,6 +110,18 @@ public class BoatSpeedScreen extends Screen {
 
         toggleRow(c, mx, my, py + Y_TRAIL, "Trail (ślad trasy)", BoatSpeedMod.showTrail);
 
+        // okrążenia
+        int lx = px + 14, ly = py + Y_LAPS, lw = W - 28;
+        rounded(c, lx, ly, lw, 24, ROW);
+        c.drawTextWithShadow(textRenderer, "Okrążenia", lx + 10, ly + 8, TEXT);
+        int bxm = lx + lw - 74, bxp = lx + lw - 24;
+        rounded(c, bxm, ly + 4, 16, 16, in(mx, my, bxm, ly + 4, 16, 16) ? ACCENT : OFF);
+        rounded(c, bxp, ly + 4, 16, 16, in(mx, my, bxp, ly + 4, 16, 16) ? ACCENT : OFF);
+        c.drawCenteredTextWithShadow(textRenderer, "-", bxm + 8, ly + 8, TEXT);
+        c.drawCenteredTextWithShadow(textRenderer, "+", bxp + 8, ly + 8, TEXT);
+        c.drawCenteredTextWithShadow(textRenderer, String.valueOf(BoatSpeedMod.lapTarget),
+                (bxm + 16 + bxp) / 2, ly + 8, ACCENT_L);
+
         // sekcja nagrywania
         c.drawTextWithShadow(textRenderer, "NAGRYWANIE", px + 16, py + Y_SECTION, DIM);
         c.fill(px + 16 + textRenderer.getWidth("NAGRYWANIE") + 6, py + Y_SECTION + 4, px + W - 16, py + Y_SECTION + 5, OFF);
@@ -154,6 +166,15 @@ public class BoatSpeedScreen extends Screen {
             }
             if (in(mx, my, x, py + Y_TRAIL, w, 24)) {
                 BoatSpeedMod.showTrail = !BoatSpeedMod.showTrail;
+                return true;
+            }
+            if (in(mx, my, x, py + Y_LAPS, w, 24)) {
+                int bxm = x + w - 74, bxp = x + w - 24;
+                if (in(mx, my, bxm, py + Y_LAPS + 4, 16, 16)) {
+                    BoatSpeedMod.lapTarget = Math.max(1, BoatSpeedMod.lapTarget - 1);
+                } else if (in(mx, my, bxp, py + Y_LAPS + 4, 16, 16)) {
+                    BoatSpeedMod.lapTarget = Math.min(99, BoatSpeedMod.lapTarget + 1);
+                }
                 return true;
             }
             if (in(mx, my, x, py + Y_REC, w, 26)) {

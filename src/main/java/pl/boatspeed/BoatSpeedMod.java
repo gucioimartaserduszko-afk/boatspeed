@@ -12,7 +12,6 @@ import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import net.minecraft.text.Text;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
@@ -22,10 +21,9 @@ import java.util.List;
 public class BoatSpeedMod implements ClientModInitializer {
     public static final double MIN_SPEED = 0.1, MAX_SPEED = 4.0;
     private static final int MAX_FRAMES = 72000;      // ~1h nagrania
-    private static final int LOOKAHEAD = 3;           // ile ticków do przodu celujemy
-    private static final int WINDOW = 40;             // okno szukania najbliższej klatki
+    private static final double HOLD_DIST = 3.0;      // dalej niż to od celu = czekamy na łódkę
     private static final double MAX_DISTANCE = 40.0;  // max odległość od trasy na starcie Follow
-    private static final double LOOP_GAP = 8.0;       // max przerwa koniec->start, żeby jechać w pętli
+    private static final double LOOP_GAP = 25.0;      // max przerwa koniec->start, żeby jechać w pętli
 
     // ustawienia (GUI)
     public static boolean speedEnabled = false;
@@ -34,11 +32,13 @@ public class BoatSpeedMod implements ClientModInitializer {
     public static boolean recording = false;
     public static boolean following = false;
     public static double speed = 1.0; // bloki na tick (1.0 = 20 bloków/s)
+    public static int lapTarget = 3;  // ile okrążeń robi Follow
 
-    record Frame(double x, double y, double z) {}
+    record Frame(double x, double y, double z, float yaw) {}
 
     static final List<Frame> frames = new ArrayList<>();
     private static int replayIndex = 0;
+    private static int wraps = 0;
     private static boolean followInit = false;
     private static boolean loopTrack = false;
     private static long recordStartNanos = 0;
@@ -119,6 +119,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             return;
         }
         followInit = true;
+        wraps = 0;
         following = true;
     }
 
@@ -145,7 +146,9 @@ public class BoatSpeedMod implements ClientModInitializer {
             text = "REC  " + fmt(recordingElapsedMs());
             color = 0xFFFF5C84;
         } else if (following) {
-            text = "FOLLOW  " + fmt(replayIndex * 50L) + " / " + fmt(frames.size() * 50L);
+            int lap = Math.min(wraps + 1, lapTarget);
+            text = "Okrążenie " + lap + "/" + lapTarget + "   "
+                    + fmt(replayIndex * 50L) + " / " + fmt(frames.size() * 50L);
             color = 0xFFD9A6FF;
         } else {
             return;
@@ -206,7 +209,7 @@ public class BoatSpeedMod implements ClientModInitializer {
         }
 
         if (recording && frames.size() < MAX_FRAMES) {
-            frames.add(new Frame(boat.getX(), boat.getY(), boat.getZ()));
+            frames.add(new Frame(boat.getX(), boat.getY(), boat.getZ(), boat.getYaw()));
         }
     }
 
@@ -215,11 +218,16 @@ public class BoatSpeedMod implements ClientModInitializer {
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static int wrap(int i, int n) {
-        return loopTrack ? Math.floorMod(i, n) : Math.min(Math.max(i, 0), n - 1);
+    private static void finishFollow(MinecraftClient mc, AbstractBoatEntity boat, String message) {
+        following = false;
+        boat.setInputs(false, false, false, false);
+        msg(mc, message);
     }
 
-    /** Łódka jedzie sama po nagranej trasie zwykłą fizyką (bez teleportów). */
+    /**
+     * Jazda 1:1: co tick łódka celuje w kolejną nagraną klatkę (pozycja + kierunek),
+     * więc jedzie dokładnie tą samą drogą i w tym samym tempie, co nagranie.
+     */
     private static void follow(MinecraftClient mc, AbstractBoatEntity boat) {
         int n = frames.size();
         if (n < 10) {
@@ -227,10 +235,10 @@ public class BoatSpeedMod implements ClientModInitializer {
             return;
         }
         double bx = boat.getX(), by = boat.getY(), bz = boat.getZ();
-        int best = replayIndex;
-        double bestD = Double.MAX_VALUE;
 
         if (followInit) {
+            int best = 0;
+            double bestD = Double.MAX_VALUE;
             for (int i = 0; i < n; i++) {
                 double d = dist2(frames.get(i), bx, by, bz);
                 if (d < bestD) { bestD = d; best = i; }
@@ -241,52 +249,46 @@ public class BoatSpeedMod implements ClientModInitializer {
                 msg(mc, "Jesteś za daleko od nagranej trasy");
                 return;
             }
+            replayIndex = best;
+            wraps = 0;
             Frame f0 = frames.get(0), fl = frames.get(n - 1);
             loopTrack = Math.hypot(f0.x() - fl.x(), f0.z() - fl.z()) <= LOOP_GAP;
-            msg(mc, loopTrack ? "Follow: jazda w pętli" : "Follow: jazda do końca trasy");
-        } else {
-            for (int k = -2; k <= WINDOW; k++) {
-                int i = wrap(replayIndex + k, n);
-                double d = dist2(frames.get(i), bx, by, bz);
-                if (d < bestD) { bestD = d; best = i; }
+            msg(mc, loopTrack ? "Follow: " + lapTarget + " okrążenia" : "Follow: jedno przejechanie trasy (start i koniec są daleko od siebie)");
+        }
+
+        // dojechaliśmy do bieżącego celu -> następna klatka
+        if (dist2(frames.get(replayIndex), bx, by, bz) < HOLD_DIST * HOLD_DIST) {
+            int next = replayIndex + 1;
+            if (next >= n) {
+                wraps++;
+                if (!loopTrack) {
+                    finishFollow(mc, boat, "Koniec trasy");
+                    return;
+                }
+                if (wraps >= lapTarget) {
+                    finishFollow(mc, boat, "Ukończono " + lapTarget + "/" + lapTarget + " okrążeń");
+                    return;
+                }
+                next = 0;
             }
-        }
-        replayIndex = best;
-
-        if (!loopTrack && best >= n - 2) {
-            following = false;
-            boat.setInputs(false, false, false, false);
-            msg(mc, "Koniec trasy. Podjedź na jej początek i włącz Follow");
-            return;
+            replayIndex = next;
         }
 
-        // średnia nagrana prędkość w tym miejscu trasy
-        double rs = 0;
-        for (int k = 0; k < 4; k++) {
-            Frame p = frames.get(wrap(best + k, n));
-            Frame q = frames.get(wrap(best + k + 1, n));
-            rs += Math.hypot(q.x() - p.x(), q.z() - p.z());
-        }
-        rs /= 4.0;
+        Frame t = frames.get(replayIndex);
+        Frame pv = frames.get(Math.floorMod(replayIndex - 1, n));
+        double rs = Math.hypot(t.x() - pv.x(), t.z() - pv.z()); // nagrana prędkość
 
-        Frame t = frames.get(wrap(best + LOOKAHEAD, n));
-        double vx = (t.x() - bx) / LOOKAHEAD;
-        double vz = (t.z() - bz) / LOOKAHEAD;
+        double vx = t.x() - bx;
+        double vz = t.z() - bz;
         double h = Math.hypot(vx, vz);
         double cap = Math.min(Math.max(rs * 1.5, 0.3), MAX_SPEED);
         if (h > cap) {
             vx = vx / h * cap;
             vz = vz / h * cap;
-            h = cap;
         }
-        double vy = ghostWalls ? (t.y() - by) / LOOKAHEAD : boat.getVelocity().y;
+        double vy = ghostWalls ? (t.y() - by) : boat.getVelocity().y;
         boat.setVelocity(vx, vy, vz);
-
-        if (h > 0.05) {
-            float want = (float) Math.toDegrees(Math.atan2(-vx, vz));
-            float d = MathHelper.clamp(MathHelper.wrapDegrees(want - boat.getYaw()), -15f, 15f);
-            boat.setYaw(boat.getYaw() + d);
-        }
+        boat.setYaw(t.yaw());
         boat.setInputs(false, false, false, false);
     }
 }
