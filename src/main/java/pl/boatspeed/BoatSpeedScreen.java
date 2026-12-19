@@ -119,7 +119,8 @@ public class BoatSpeedScreen extends Screen {
         rounded(c, bxp, ly + 4, 16, 16, in(mx, my, bxp, ly + 4, 16, 16) ? ACCENT : OFF);
         c.drawCenteredTextWithShadow(textRenderer, "-", bxm + 8, ly + 8, TEXT);
         c.drawCenteredTextWithShadow(textRenderer, "+", bxp + 8, ly + 8, TEXT);
-        c.drawCenteredTextWithShadow(textRenderer, String.valueOf(BoatSpeedMod.lapTarget),
+        c.drawCenteredTextWithShadow(textRenderer,
+                BoatSpeedMod.lapTarget == 0 ? "∞" : String.valueOf(BoatSpeedMod.lapTarget),
                 (bxm + 16 + bxp) / 2, ly + 8, ACCENT_L);
 
         // sekcja nagrywania
@@ -171,7 +172,7 @@ public class BoatSpeedScreen extends Screen {
             if (in(mx, my, x, py + Y_LAPS, w, 24)) {
                 int bxm = x + w - 74, bxp = x + w - 24;
                 if (in(mx, my, bxm, py + Y_LAPS + 4, 16, 16)) {
-                    BoatSpeedMod.lapTarget = Math.max(1, BoatSpeedMod.lapTarget - 1);
+                    BoatSpeedMod.lapTarget = Math.max(0, BoatSpeedMod.lapTarget - 1);
                 } else if (in(mx, my, bxp, py + Y_LAPS + 4, 16, 16)) {
                     BoatSpeedMod.lapTarget = Math.min(99, BoatSpeedMod.lapTarget + 1);
                 }
@@ -179,10 +180,12 @@ public class BoatSpeedScreen extends Screen {
             }
             if (in(mx, my, x, py + Y_REC, w, 26)) {
                 BoatSpeedMod.toggleRecord();
+                if (BoatSpeedMod.recording) close(); // zamknij menu, żeby od razu jechać
                 return true;
             }
             if (in(mx, my, x, py + Y_FOLLOW, w, 26)) {
                 if (BoatSpeedMod.following || BoatSpeedMod.frameCount() >= 10) BoatSpeedMod.toggleFollow();
+                if (BoatSpeedMod.following) close(); // zamknij menu, łódka jedzie sama
                 return true;
             }
         }
