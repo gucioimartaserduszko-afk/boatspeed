@@ -8,9 +8,9 @@ import net.minecraft.client.render.BufferRenderer;
 import net.minecraft.client.render.Tessellator;
 import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 import java.util.List;
 
@@ -23,8 +23,6 @@ public class TrailRenderer {
         List<BoatSpeedMod.Frame> frames = BoatSpeedMod.frames;
         int n = frames.size();
         if (n < 2) return;
-        MatrixStack ms = ctx.matrixStack();
-        if (ms == null) return;
         Vec3d cam = ctx.camera().getPos();
 
         int[] idx = new int[n];
@@ -39,7 +37,8 @@ public class TrailRenderer {
         }
         if (c == 0) return;
 
-        Matrix4f m = ms.peek().getPositionMatrix();
+        // macierz widoku liczymy sami z obrotu kamery (ctx.matrixStack() bywa pusty/null w 1.21.4)
+        Matrix4f m = new Matrix4f().rotation(ctx.camera().getRotation().conjugate(new Quaternionf()));
 
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
         RenderSystem.enableBlend();

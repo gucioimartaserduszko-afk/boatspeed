@@ -1,6 +1,7 @@
 package pl.boatspeed;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -11,11 +12,17 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.vehicle.AbstractBoatEntity;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.text.Text;
-import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,6 +42,20 @@ public class BoatSpeedMod implements ClientModInitializer {
     public static int lapTarget = 3;  // ile okrążeń robi Follow (0 = bez końca)
 
     record Frame(double x, double y, double z, float yaw) {}
+
+    /** Zapisana trasa z nazwą. */
+    public static class Cfg {
+        public String name;
+        public final List<Frame> frames;
+        Cfg(String name, List<Frame> frames) { this.name = name; this.frames = frames; }
+    }
+
+    public static final List<Cfg> configs = new ArrayList<>();
+    public static int activeCfg = -1;          // która trasa jest wybrana (-1 = brak)
+    public static boolean pendingRename = false; // po nagraniu: menu od razu pyta o nazwę
+    public static boolean showParticles = true;  // fioletowe cząsteczki wzdłuż trasy (zapasowy ślad)
+    private static Path cfgFile;
+    private static int tickCounter = 0;
 
     static final List<Frame> frames = new ArrayList<>();
     private static int prog = 0;          // nieprzycięty indeks klatki (rośnie z każdym okrążeniem)
@@ -59,6 +80,9 @@ public class BoatSpeedMod implements ClientModInitializer {
         toggleSpeed = reg("key.boatspeed.speed", GLFW.GLFW_KEY_UNKNOWN);
         toggleRecord = reg("key.boatspeed.record", GLFW.GLFW_KEY_UNKNOWN);
         toggleFollow = reg("key.boatspeed.follow", GLFW.GLFW_KEY_UNKNOWN);
+        cfgFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-configs.dat");
+        loadConfigs();
+        if (!configs.isEmpty()) selectConfig(configs.size() - 1);
         ClientTickEvents.END_CLIENT_TICK.register(BoatSpeedMod::tick);
         HudRenderCallback.EVENT.register(BoatSpeedMod::renderHud);
         WorldRenderEvents.AFTER_TRANSLUCENT.register(TrailRenderer::render);
@@ -97,14 +121,143 @@ public class BoatSpeedMod implements ClientModInitializer {
                 return;
             }
             frames.clear();
+            activeCfg = -1;
             following = false;
             recording = true;
             recordStartNanos = System.nanoTime();
             msg(mc, "Nagrywanie... jedź trasę");
         } else {
-            recording = false;
-            msg(mc, "Nagrano " + fmt(frames.size() * 50L));
+            stopRecording(mc);
         }
+    }
+
+    /** Kończy nagrywanie i zapisuje trasę jako nowy config. */
+    private static void stopRecording(MinecraftClient mc) {
+        if (!recording) return;
+        recording = false;
+        List<Frame> cleaned = cleanFrames(frames);
+        frames.clear();
+        frames.addAll(cleaned);
+        if (frames.size() >= 10) {
+            int num = configs.size() + 1;
+            String nm = "Trasa " + num;
+            while (nameTaken(nm)) nm = "Trasa " + (++num);
+            configs.add(new Cfg(nm, new ArrayList<>(frames)));
+            activeCfg = configs.size() - 1;
+            pendingRename = true;
+            saveConfigs();
+            msg(mc, "Nagrano " + fmt(frames.size() * 50L) + " - zapisano jako \"" + nm + "\" (Prawy Shift = nazwa)");
+        } else {
+            msg(mc, "Nagranie za krótkie");
+        }
+    }
+
+    /**
+     * Usuwa z nagrania "cofnięcia": gdy serwer odbije łódkę od ściany, pozycja skacze do tyłu o kilka bloków.
+     * Odtwarzane 1:1 dawało to cofanie się w Follow. Pomijamy klatki, aż trasa znów pojedzie do przodu.
+     */
+    static List<Frame> cleanFrames(List<Frame> in) {
+        List<Frame> out = new ArrayList<>();
+        int n = in.size();
+        int i = 0;
+        while (i < n) {
+            Frame f = in.get(i);
+            if (out.size() >= 2) {
+                Frame a = out.get(out.size() - 2), b = out.get(out.size() - 1);
+                double hx = b.x() - a.x(), hz = b.z() - a.z();
+                double hl = Math.hypot(hx, hz);
+                double dx = f.x() - b.x(), dz = f.z() - b.z();
+                double dl = Math.hypot(dx, dz);
+                if (hl > 0.25 && dl > 0.25 && (hx * dx + hz * dz) / (hl * dl) < -0.5) {
+                    int found = -1;
+                    for (int j = i + 1; j < Math.min(n, i + 80); j++) {
+                        Frame g = in.get(j);
+                        double gx = g.x() - b.x(), gz = g.z() - b.z();
+                        if (gx * hx + gz * hz > 0 && Math.hypot(gx, gz) > 0.25) { found = j; break; }
+                    }
+                    if (found > 0) { i = found; continue; }
+                }
+            }
+            out.add(f);
+            i++;
+        }
+        return out;
+    }
+
+    private static boolean nameTaken(String nm) {
+        for (Cfg c : configs) if (c.name.equals(nm)) return true;
+        return false;
+    }
+
+    // ---------- configi (zapis na dysku) ----------
+
+    private static void loadConfigs() {
+        try {
+            if (cfgFile == null || !Files.exists(cfgFile)) return;
+            try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(cfgFile)))) {
+                if (in.readInt() != 1) return;
+                int cnt = in.readInt();
+                for (int i = 0; i < cnt; i++) {
+                    String name = in.readUTF();
+                    int n = in.readInt();
+                    List<Frame> l = new ArrayList<>(n);
+                    for (int k = 0; k < n; k++) {
+                        l.add(new Frame(in.readDouble(), in.readDouble(), in.readDouble(), in.readFloat()));
+                    }
+                    configs.add(new Cfg(name, cleanFrames(l)));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void saveConfigs() {
+        try {
+            if (cfgFile == null) return;
+            Files.createDirectories(cfgFile.getParent());
+            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(cfgFile)))) {
+                out.writeInt(1);
+                out.writeInt(configs.size());
+                for (Cfg c : configs) {
+                    out.writeUTF(c.name);
+                    out.writeInt(c.frames.size());
+                    for (Frame f : c.frames) {
+                        out.writeDouble(f.x());
+                        out.writeDouble(f.y());
+                        out.writeDouble(f.z());
+                        out.writeFloat(f.yaw());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void selectConfig(int i) {
+        if (recording || i < 0 || i >= configs.size()) return;
+        following = false;
+        frames.clear();
+        frames.addAll(configs.get(i).frames);
+        activeCfg = i;
+    }
+
+    public static void deleteConfig(int i) {
+        if (i < 0 || i >= configs.size()) return;
+        configs.remove(i);
+        if (activeCfg == i) {
+            activeCfg = -1;
+            following = false;
+            if (!recording) frames.clear();
+        } else if (activeCfg > i) {
+            activeCfg--;
+        }
+        saveConfigs();
+    }
+
+    public static void renameConfig(int i, String name) {
+        if (i < 0 || i >= configs.size() || name == null || name.isBlank()) return;
+        configs.get(i).name = name.trim();
+        saveConfigs();
     }
 
     public static void toggleFollow() {
@@ -119,7 +272,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             return;
         }
         if (recording) {
-            recording = false;
+            stopRecording(mc);
         }
         if (frames.size() < 10) {
             msg(mc, "Brak nagrania - najpierw Record");
@@ -190,6 +343,7 @@ public class BoatSpeedMod implements ClientModInitializer {
         while (toggleFollow.wasPressed()) toggleFollow();
 
         if (mc.player == null) return;
+        if (showTrail && showParticles && mc.world != null && (tickCounter++ & 1) == 0) spawnTrailParticles(mc);
         AbstractBoatEntity boat = currentBoat(mc);
 
         if (boat != lastBoat) {
@@ -197,7 +351,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             lastBoat = boat;
         }
         if (boat == null) {
-            recording = false;
+            stopRecording(mc);
             following = false;
             return;
         }
@@ -212,11 +366,31 @@ public class BoatSpeedMod implements ClientModInitializer {
 
         Vec3d vel = boat.getVelocity();
         double vy = ghostWalls ? 0.0 : vel.y;
+        if (!(speedEnabled && mc.options.forwardKey.isPressed())) {
+            mHasCmd = false;
+            blkXTicks = 0;
+            blkZTicks = 0;
+        }
         if (speedEnabled) {
             if (mc.options.forwardKey.isPressed()) {
                 double yaw = Math.toRadians(boat.getYaw());
-                double[] sv = slide(mc, boat, -Math.sin(yaw) * speed * 0.98, Math.cos(yaw) * speed * 0.98);
-                boat.setVelocity(sv[0] / 0.98, vy, sv[1] / 0.98);
+                double dxv = -Math.sin(yaw) * speed, dzv = Math.cos(yaw) * speed;
+                if (mHasCmd && !ghostWalls) {
+                    if (Math.abs(mLastCx) > 0.1 && Math.abs(vel.x) < 0.2 * Math.abs(mLastCx)) {
+                        blkXTicks = 10;
+                        blkXSign = mLastCx > 0 ? 1 : -1;
+                    }
+                    if (Math.abs(mLastCz) > 0.1 && Math.abs(vel.z) < 0.2 * Math.abs(mLastCz)) {
+                        blkZTicks = 10;
+                        blkZSign = mLastCz > 0 ? 1 : -1;
+                    }
+                }
+                if (blkXTicks > 0) { blkXTicks--; if (dxv * blkXSign > 0) dxv = 0; }
+                if (blkZTicks > 0) { blkZTicks--; if (dzv * blkZSign > 0) dzv = 0; }
+                boat.setVelocity(dxv, vy, dzv);
+                mLastCx = dxv;
+                mLastCz = dzv;
+                mHasCmd = true;
             } else if (mc.options.backKey.isPressed()) {
                 boat.setVelocity(vel.x * 0.5, vy, vel.z * 0.5);
             } else if (ghostWalls) {
@@ -231,23 +405,28 @@ public class BoatSpeedMod implements ClientModInitializer {
         }
     }
 
-    // ---------- ściany: nigdy nie wpychamy łódki w ścianę (to powodowało buga/trzęsienie) ----------
+    // ---------- ściany (tylko ręczna jazda z Boat Speed) ----------
+    // Gdy łódka uderzy w ścianę, silnik gry zeruje jej prędkość w tamtą stronę, a my co tick ustawialiśmy
+    // pełną prędkość od nowa (wpychanie w ścianę = trzęsienie). Teraz wykrywamy zablokowaną oś
+    // i przez chwilę nie dodajemy prędkości w stronę ściany (jazda w drugą stronę jest wolna).
+    private static boolean mHasCmd = false;
+    private static double mLastCx, mLastCz;
+    private static int blkXTicks = 0, blkZTicks = 0, blkXSign = 0, blkZSign = 0;
 
-    private static boolean sweepFree(MinecraftClient mc, AbstractBoatEntity boat, Box box, double dx, double dz) {
-        return mc.world.isSpaceEmpty(boat, box.stretch(dx, 0, dz));
-    }
-
-    /** Zwraca przesunięcie (dx,dz), które nie wchodzi w ścianę: ślizg wzdłuż ściany albo dojazd do niej. */
-    private static double[] slide(MinecraftClient mc, AbstractBoatEntity boat, double dx, double dz) {
-        if (ghostWalls || mc.world == null) return new double[]{dx, dz};
-        Box box = boat.getBoundingBox().offset(0, 0.03, 0); // lekko nad podłożem, żeby lód nie liczył się jako ściana
-        if (sweepFree(mc, boat, box, dx, dz)) return new double[]{dx, dz};
-        if (dx != 0 && sweepFree(mc, boat, box, dx, 0)) return new double[]{dx, 0};
-        if (dz != 0 && sweepFree(mc, boat, box, 0, dz)) return new double[]{0, dz};
-        for (double f : new double[]{0.75, 0.5, 0.25, 0.1}) {
-            if (sweepFree(mc, boat, box, dx * f, dz * f)) return new double[]{dx * f, dz * f};
+    /** Zapasowy ślad: fioletowe cząsteczki co kilka klatek trasy w pobliżu gracza. */
+    private static void spawnTrailParticles(MinecraftClient mc) {
+        int n = frames.size();
+        if (n < 2) return;
+        double px = mc.player.getX(), pz = mc.player.getZ();
+        int c = 0;
+        for (int i = 0; i < n && c < 40; i += 4) {
+            Frame f = frames.get(i);
+            double dx = f.x() - px, dz = f.z() - pz;
+            if (dx * dx + dz * dz < 2500.0) {
+                mc.world.addParticle(ParticleTypes.WITCH, f.x(), f.y() + 0.3, f.z(), 0, 0, 0);
+                c++;
+            }
         }
-        return new double[]{0, 0};
     }
 
     private static double dist2(Frame f, double x, double y, double z) {
@@ -312,7 +491,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             double cm = lastCx * lastCx + lastCz * lastCz;
             if (cm > 0.04) {
                 double r = ((bx - lastX) * lastCx + (bz - lastZ) * lastCz) / cm;
-                if (r > 0.4 && r < 1.05) decay += 0.3 * (r - decay);
+                if (r > 0.85 && r < 1.0) decay += 0.2 * (r - decay);
             }
         }
 
@@ -354,9 +533,12 @@ public class BoatSpeedMod implements ClientModInitializer {
             lostTicks = 0;
         }
 
+        // celujemy 2 klatki w przód i pokonujemy połowę drogi: na trasie daje to dokładnie prędkość nagrania,
+        // a błędy pozycji są wygładzane (bez szarpania)
+        Frame nx2 = frameAt(prog + 2, n);
+        double dx = (nx2.x() - bx) * 0.5;
+        double dz = (nx2.z() - bz) * 0.5;
         double rs = Math.hypot(nx.x() - cur.x(), nx.z() - cur.z()); // nagrana prędkość (bloki/tick)
-        double dx = nx.x() - bx;
-        double dz = nx.z() - bz;
         double h = Math.hypot(dx, dz);
         double allowed = Math.min(Math.max(rs * 2.0, 0.6), 6.0);
         if (h > allowed) {
@@ -365,9 +547,6 @@ public class BoatSpeedMod implements ClientModInitializer {
         }
         dbgSpeed = Math.hypot(dx, dz);
 
-        double[] sv = slide(mc, boat, dx, dz);
-        dx = sv[0];
-        dz = sv[1];
         double vx = dx / decay;
         double vz = dz / decay;
         double vy = ghostWalls ? (nx.y() - by) : boat.getVelocity().y;
