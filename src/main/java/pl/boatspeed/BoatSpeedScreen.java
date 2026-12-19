@@ -6,7 +6,7 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 public class BoatSpeedScreen extends Screen {
-    private static final int W = 260, H = 252;
+    private static final int W = 260, H = 284;
 
     private static final int BG = 0xF0150B26;
     private static final int BORDER = 0xFF9D4EDD;
@@ -19,8 +19,8 @@ public class BoatSpeedScreen extends Screen {
     private static final int DIM = 0xFF9C86C4;
 
     // pozycje Y względem górnej krawędzi panelu
-    private static final int Y_SPEED = 44, Y_SLIDER = 74, Y_GHOST = 112,
-            Y_SECTION = 148, Y_REC = 162, Y_FOLLOW = 194, Y_INFO = 228;
+    private static final int Y_SPEED = 44, Y_SLIDER = 74, Y_GHOST = 112, Y_TRAIL = 142,
+            Y_SECTION = 180, Y_REC = 194, Y_FOLLOW = 226, Y_INFO = 260;
 
     private int px, py;
     private boolean drag = false;
@@ -108,6 +108,8 @@ public class BoatSpeedScreen extends Screen {
 
         toggleRow(c, mx, my, py + Y_GHOST, "Noclip (przez ściany)", BoatSpeedMod.ghostWalls);
 
+        toggleRow(c, mx, my, py + Y_TRAIL, "Trail (ślad trasy)", BoatSpeedMod.showTrail);
+
         // sekcja nagrywania
         c.drawTextWithShadow(textRenderer, "NAGRYWANIE", px + 16, py + Y_SECTION, DIM);
         c.fill(px + 16 + textRenderer.getWidth("NAGRYWANIE") + 6, py + Y_SECTION + 4, px + W - 16, py + Y_SECTION + 5, OFF);
@@ -148,6 +150,10 @@ public class BoatSpeedScreen extends Screen {
             }
             if (in(mx, my, x, py + Y_GHOST, w, 24)) {
                 BoatSpeedMod.ghostWalls = !BoatSpeedMod.ghostWalls;
+                return true;
+            }
+            if (in(mx, my, x, py + Y_TRAIL, w, 24)) {
+                BoatSpeedMod.showTrail = !BoatSpeedMod.showTrail;
                 return true;
             }
             if (in(mx, my, x, py + Y_REC, w, 26)) {

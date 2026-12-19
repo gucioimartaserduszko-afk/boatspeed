@@ -1,0 +1,74 @@
+package pl.boatspeed;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.minecraft.client.gl.ShaderProgramKeys;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexFormat;
+import net.minecraft.client.render.VertexFormats;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.math.Vec3d;
+import org.joml.Matrix4f;
+
+import java.util.List;
+
+/** Rysuje fioletowy ślad nagranej trasy na ziemi. */
+public class TrailRenderer {
+    private static final double RANGE2 = 160.0 * 160.0;
+
+    public static void render(WorldRenderContext ctx) {
+        if (!BoatSpeedMod.showTrail) return;
+        List<BoatSpeedMod.Frame> frames = BoatSpeedMod.frames;
+        int n = frames.size();
+        if (n < 2) return;
+        MatrixStack ms = ctx.matrixStack();
+        if (ms == null) return;
+        Vec3d cam = ctx.camera().getPos();
+
+        int[] idx = new int[n];
+        int c = 0;
+        for (int i = 0; i < n - 1; i++) {
+            BoatSpeedMod.Frame a = frames.get(i);
+            double dx = a.x() - cam.x, dz = a.z() - cam.z;
+            if (dx * dx + dz * dz < RANGE2) idx[c++] = i;
+        }
+        if (c == 0) return;
+
+        Matrix4f m = ms.peek().getPositionMatrix();
+        BufferBuilder b = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        for (int k = 0; k < c; k++) {
+            BoatSpeedMod.Frame a = frames.get(idx[k]);
+            BoatSpeedMod.Frame f = frames.get(idx[k] + 1);
+            ribbon(b, m, cam, a, f, 0.55, 0.05, 157, 78, 221, 205);   // szeroka wstęga
+            ribbon(b, m, cam, a, f, 0.12, 0.07, 224, 170, 255, 255);  // jasna linia środkowa
+        }
+
+        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        BufferRenderer.drawWithGlobalProgram(b.end());
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+    }
+
+    private static void ribbon(BufferBuilder b, Matrix4f m, Vec3d cam,
+                               BoatSpeedMod.Frame a, BoatSpeedMod.Frame f,
+                               double half, double yo, int r, int g, int bl, int al) {
+        double dx = f.x() - a.x(), dz = f.z() - a.z();
+        double len = Math.hypot(dx, dz);
+        if (len < 1e-4 || len > 8.0) return;
+        double px = -dz / len * half, pz = dx / len * half;
+
+        float ax = (float) (a.x() - cam.x), ay = (float) (a.y() + yo - cam.y), az = (float) (a.z() - cam.z);
+        float fx = (float) (f.x() - cam.x), fy = (float) (f.y() + yo - cam.y), fz = (float) (f.z() - cam.z);
+        float ox = (float) px, oz = (float) pz;
+
+        b.vertex(m, ax + ox, ay, az + oz).color(r, g, bl, al);
+        b.vertex(m, ax - ox, ay, az - oz).color(r, g, bl, al);
+        b.vertex(m, fx - ox, fy, fz - oz).color(r, g, bl, al);
+        b.vertex(m, fx + ox, fy, fz + oz).color(r, g, bl, al);
+    }
+}
