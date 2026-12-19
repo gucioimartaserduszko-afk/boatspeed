@@ -3,7 +3,7 @@
   "id": "boatspeed",
   "version": "${version}",
   "name": "Boat Speed",
-  "description": "Boat speed, no wall bounce, record and follow.",
+  "description": "Boat speed, record and follow.",
   "environment": "client",
   "entrypoints": { "client": ["pl.boatspeed.BoatSpeedMod"] },
   "depends": {
