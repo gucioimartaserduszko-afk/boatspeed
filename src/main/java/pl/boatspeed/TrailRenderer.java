@@ -31,6 +31,9 @@ public class TrailRenderer {
         int c = 0;
         for (int i = 0; i < n - 1; i++) {
             BoatSpeedMod.Frame a = frames.get(i);
+            BoatSpeedMod.Frame nx = frames.get(i + 1);
+            double sl = Math.hypot(nx.x() - a.x(), nx.z() - a.z());
+            if (sl < 1e-4 || sl > 8.0) continue; // pomijamy puste i za długie odcinki
             double dx = a.x() - cam.x, dz = a.z() - cam.z;
             if (dx * dx + dz * dz < RANGE2) idx[c++] = i;
         }
