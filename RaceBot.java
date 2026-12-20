@@ -64,6 +64,7 @@ public class RaceBot {
     private static final List<BlockPos> path = new ArrayList<>();
     private static int pathIdx, repath, stuck, stuckStreak, arriveTicks, attempts, joinTicks, lobbyTicks;
     private static int notMounted, endTicks, guiTicks, guiCool, searchTicks, autoRestarts, restartCool, sockTick;
+    private static int joinRetryTicks, joinRetryCount;
     private static int lastSock = -1;
     private static boolean keysDown = false;
     private static Vec3d lastPos = Vec3d.ZERO, joinPos = Vec3d.ZERO, goalPos = Vec3d.ZERO;
@@ -290,6 +291,8 @@ public class RaceBot {
         }
         joinPos = mc.player.getPos();
         joinTicks = 0;
+        joinRetryTicks = 0;
+        joinRetryCount = 0;
         state = State.JOINING;
         status = "wchodzę do wyścigu";
     }
@@ -297,19 +300,33 @@ public class RaceBot {
     private static void doJoining(MinecraftClient mc, boolean mounted) {
         joinTicks++;
         if (handleGui(mc)) return;
-        status = "czekam na wejście do wyścigu";
+        status = "kliknięto NPC — czekam na teleport / łódkę";
+        release(mc); // po interakcji nie chodź dalej; serwer może teleportować z opóźnieniem
         if (mounted) return;
-        if (mc.player.getPos().distanceTo(joinPos) > 12) {
+
+        // Teleport do poczekalni/spawnu to potwierdzenie, że klik zadziałał.
+        if (mc.player.getPos().distanceTo(joinPos) > 12.0) {
             state = State.LOBBY;
             lobbyTicks = 0;
-            BoatSpeedMod.log("Bot: jestem w poczekalni");
+            BoatSpeedMod.log("Bot: teleport po kliknięciu NPC — czekam na start łódki");
             return;
         }
-        if (joinTicks > 100) { // 5 s bez efektu - spróbuj jeszcze raz
-            if (attempts >= 4) {
-                BoatSpeedMod.log("Bot: Mikołaj nie reaguje, próbuję od nowa");
-                attempts = 0;
+
+        // Nie wracaj od razu do SEARCH po 5 s: NPC/serwer potrafią odpowiedzieć z opóźnieniem.
+        // Ponawiaj standardowy prawy klik w NPC co ~4 s, stojąc w miejscu.
+        if (++joinRetryTicks >= 80 && joinRetryCount < 6) {
+            joinRetryTicks = 0;
+            joinRetryCount++;
+            Entity e = findNpc(mc);
+            if (e != null && mc.player.getEyePos().distanceTo(e.getBoundingBox().getCenter()) <= 3.2) {
+                lookAt(mc.player, e.getBoundingBox().getCenter());
+                boolean ok = interact(mc, e);
+                BoatSpeedMod.log("Bot: ponowny prawy klik NPC " + joinRetryCount + "/6" + (ok ? "" : " (brak potwierdzenia klienta)"));
             }
+        }
+        if (joinTicks > 1200) { // minuta bez teleportu/wejścia — dopiero wtedy ponów cykl
+            BoatSpeedMod.log("Bot: brak reakcji serwera przez 60 s, ponawiam szukanie NPC");
+            attempts = 0;
             state = State.SEARCH;
         }
     }
@@ -506,11 +523,16 @@ public class RaceBot {
         return l;
     }
 
+    /** Wysyła vanilla prawy klik (MAIN_HAND) na entity, z fallbackiem kliknięcia w punkt hitboxa. */
     private static boolean interact(MinecraftClient mc, Entity e) {
+        if (mc.player == null || mc.interactionManager == null || e == null || e.isRemoved()) return false;
         Vec3d hit = e.getBoundingBox().getCenter();
-        EntityHitResult hr = new EntityHitResult(e, hit);
-        ActionResult r = mc.interactionManager.interactEntityAtLocation(mc.player, e, hr, Hand.MAIN_HAND);
-        if (!r.isAccepted()) r = mc.interactionManager.interactEntity(mc.player, e, Hand.MAIN_HAND);
+        lookAt(mc.player, hit);
+        ActionResult r = mc.interactionManager.interactEntity(mc.player, e, Hand.MAIN_HAND);
+        if (!r.isAccepted()) {
+            EntityHitResult hr = new EntityHitResult(e, hit);
+            r = mc.interactionManager.interactEntityAtLocation(mc.player, e, hr, Hand.MAIN_HAND);
+        }
         mc.player.swingHand(Hand.MAIN_HAND);
         return r.isAccepted();
     }

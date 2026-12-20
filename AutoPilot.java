@@ -45,7 +45,8 @@ public class AutoPilot {
     private static int gcx, gcz, gAge = 999, gLastY = Integer.MIN_VALUE;
     private static double gby;
 
-    private static double heading = 0;
+    private static double heading = 0, lastForwardHeading = 0;
+    private static boolean hasForwardHeading = false;
     private static float lastYaw = 0;
     private static boolean ourBack = false, keysHeld = false;
     private static int stuck = 0, noRoad = 0, reverse = 0, recoveries = 0, calm = 0, logCool = 0;
@@ -78,6 +79,8 @@ public class AutoPilot {
         if (BoatSpeedMod.recording) BoatSpeedMod.toggleRecord();
         BoatSpeedMod.following = false;
         lastYaw = boat.getYaw();
+        lastForwardHeading = Math.toRadians(boat.getYaw()) + Math.PI / 2;
+        hasForwardHeading = true;
         stuck = 0;
         noRoad = 0;
         reverse = 0;
@@ -208,10 +211,13 @@ public class AutoPilot {
         double fan = Math.toRadians(10);
         for (int s = 0; s < STEPS; s++) {
             double bestScore = -1e9, bestAng = a;
-            for (int k = -4; k <= 4; k++) {
+            for (int k = -5; k <= 5; k++) {
                 double ang = a + k * fan;
                 double clear = ray(x, z, ang, MAXR, m);
-                double score = clear - Math.abs(k) * 0.8;
+                double sideL = ray(x, z, ang + Math.PI / 2, 3.5, m * 0.72);
+                double sideR = ray(x, z, ang - Math.PI / 2, 3.5, m * 0.72);
+                double centered = Math.min(sideL, sideR);
+                double score = clear + centered * 0.35 - Math.abs(k) * 0.95;
                 if (score > bestScore) {
                     bestScore = score;
                     bestAng = ang;
@@ -262,12 +268,29 @@ public class AutoPilot {
         beginGrid(w, bx, by, bz);
 
         float yaw = boat.getYaw();
-        heading = Math.toRadians(yaw) + Math.PI / 2;     // dokąd naprawdę jest skierowana łódka
+        double boatHeading = Math.toRadians(yaw) + Math.PI / 2;
         Vec3d vel = boat.getVelocity();
         double v = Math.hypot(vel.x, vel.z);
         curSpeed = v;
 
-        double m = clamp(wallMargin + v * 0.08, 0.90, 1.30); // większy margines przy szybkiej łódce
+        // Po odbiciu od ściany serwer czasem obraca łódkę/jej yaw o dużą wartość.
+        // Przy małej prędkości nie przyjmuj nagłego obrotu jako nowego kierunku jazdy:
+        // zachowaj poprzedni kurs i wróć do niego sterowaniem do przodu (bez S/reverse).
+        if (!hasForwardHeading) {
+            lastForwardHeading = boatHeading;
+            hasForwardHeading = true;
+        }
+        if (v > 0.10) {
+            double velocityHeading = Math.atan2(vel.z, vel.x);
+            // Kierunek faktycznego ruchu jest wiarygodniejszy od yaw w poślizgu/po kolizji.
+            if (Math.abs(wrap(velocityHeading - boatHeading)) < Math.toRadians(75)) {
+                lastForwardHeading = velocityHeading;
+            }
+        }
+        double yawJump = Math.abs(wrap(boatHeading - lastForwardHeading));
+        heading = (v < 0.08 && yawJump > Math.toRadians(48)) ? lastForwardHeading : boatHeading;
+
+        double m = clamp(wallMargin + 0.22 + v * 0.12, 1.12, 1.65); // większy margines na szerokość łódki i prędkość
         plan(bx, by, bz, heading, m);
         if (path.size() < 4) plan(bx, by, bz, heading, m * 0.6);
         if (path.size() < 4) plan(bx, by, bz, heading, m * 0.45);
