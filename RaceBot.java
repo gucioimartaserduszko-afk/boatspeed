@@ -7,6 +7,7 @@ import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import net.minecraft.item.ItemStack;
@@ -17,6 +18,7 @@ import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -41,7 +43,13 @@ public class RaceBot {
     public static boolean enabled = false;
     public static State state = State.OFF;
     public static String status = "wyłączony";
-    public static String npcName = "mikolaj";   // fragment nazwy NPC (bez polskich znaków, małe litery)
+    public static String npcName = "wyscigi lodek,wyscig lodek,mikolaj"; // fragmenty nazw NPC/hologramu (po przecinku, małe litery bez ogonków)
+    public static boolean npcSet = false;       // zapisana pozycja NPC (przycisk "Ustaw NPC")
+    public static double npcX, npcY, npcZ;
+    public static String webhookUrl = "";
+    public static boolean webhookOn = true;
+    private static boolean fullNotified = false;
+    private static int walkTick = 0;
     public static String sockKey = "skarpet";   // fragment nazwy itemu eventowego
     public static int sockLimit = 500;
     public static int sockCollected = 0;
@@ -65,7 +73,7 @@ public class RaceBot {
     public static void toggle() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (enabled) {
-            disable(mc, "Farma wyścigów wyłączona");
+            disable(mc, "Full auto wyłączony");
             return;
         }
         if (sockCollected >= sockLimit) {
@@ -75,8 +83,8 @@ public class RaceBot {
         enabled = true;
         resetWalk();
         state = State.SEARCH;
-        status = "szukam Mikołaja";
-        BoatSpeedMod.msg(mc, "Farma wyścigów włączona");
+        status = "szukam NPC";
+        BoatSpeedMod.msg(mc, "Full auto włączony");
     }
 
     private static void disable(MinecraftClient mc, String message) {
@@ -176,6 +184,15 @@ public class RaceBot {
         }
         lastSock = c;
         sockInEq = c;
+
+        boolean full = inv.getEmptySlot() == -1;
+        if (enabled && full && !fullNotified) {
+            fullNotified = true;
+            BoatSpeedMod.log("Ekwipunek jest pełny");
+            Webhook.send("Ekwipunek jest pełny. Skarpety: " + sockCollected + "/" + sockLimit + ", wyścigów: " + racesDone + ".");
+        } else if (!full) {
+            fullNotified = false;
+        }
     }
 
     // ---------- stany ----------
@@ -184,9 +201,9 @@ public class RaceBot {
         if (handleGui(mc)) return;
         release(mc);
         target = findNpc(mc);
-        if (target == null) {
-            status = "szukam Mikołaja";
-            if (++searchTicks % 200 == 1) BoatSpeedMod.log("Bot: nie widzę Mikołaja w pobliżu");
+        if (target == null && !npcSet) {
+            status = "szukam NPC (Wyścigi łódek)";
+            if (++searchTicks % 200 == 1) BoatSpeedMod.log("Bot: nie widzę NPC \"Wyścigi łódek\" (użyj Ustaw NPC)");
             return;
         }
         searchTicks = 0;
@@ -194,7 +211,12 @@ public class RaceBot {
         pathIdx = 0;
         repath = 0;
         stuck = 0;
+        walkTick = 0;
         state = State.WALK;
+    }
+
+    private static Vec3d goal() {
+        return target != null ? target.getPos() : new Vec3d(npcX, npcY, npcZ);
     }
 
     private static void doWalk(MinecraftClient mc) {
@@ -203,16 +225,25 @@ public class RaceBot {
             return;
         }
         ClientPlayerEntity p = mc.player;
-        if (target == null || target.isRemoved()) {
+        if ((walkTick++ % 10) == 0) {
+            Entity e = findNpc(mc);
+            if (e != null) target = e;
+        }
+        if (target != null && target.isRemoved()) target = null;
+        if (target == null && !npcSet) {
             state = State.SEARCH;
             return;
         }
-        Vec3d center = target.getBoundingBox().getCenter();
+        Vec3d center = target != null ? target.getBoundingBox().getCenter() : new Vec3d(npcX, npcY + 1.0, npcZ);
         double dist = p.getEyePos().distanceTo(center);
-        status = String.format("idę do Mikołaja (%.0f bl.)", dist);
+        status = String.format("idę do NPC (%.0f bl.)", dist);
 
         if (dist <= 2.6) {
             release(mc);
+            if (target == null) {
+                status = "czekam na NPC";
+                return;
+            }
             lookAt(p, center);
             if (++arriveTicks >= 3) {
                 arriveTicks = 0;
@@ -229,7 +260,7 @@ public class RaceBot {
         else stuck = 0;
 
         boolean needPath = path.isEmpty() || pathIdx >= path.size() || --repath <= 0
-                || target.getPos().squaredDistanceTo(goalPos) > 6.0;
+                || goal().squaredDistanceTo(goalPos) > 6.0;
         if (stuck > 25) {
             stuck = 0;
             needPath = true;
@@ -302,6 +333,7 @@ public class RaceBot {
         BoatSpeedMod.following = false;
         AutoPilot.begin(mc, false);
         AutoPilot.grace = 600; // odliczanie / start: nie panikuj, że łódka stoi
+        AutoPilot.launch = 80; // na początku jedź prosto przed siebie
         RaceHud.startRace(mc);
         BoatSpeedMod.log("Bot: wyścig rozpoczęty");
     }
@@ -338,7 +370,8 @@ public class RaceBot {
     private static void doEnd(MinecraftClient mc) {
         if (++endTicks <= 60) return;
         if (sockCollected >= sockLimit) {
-            disable(mc, "Limit skarpet osiągnięty - bot wyłączony");
+            Webhook.send("Osiągnięto limit skarpet: " + sockCollected + "/" + sockLimit + ". Full auto wyłączony. Wyścigów: " + racesDone + ".");
+            disable(mc, "Limit skarpet osiągnięty - Full auto wyłączony");
             return;
         }
         resetWalk();
@@ -347,31 +380,58 @@ public class RaceBot {
 
     // ---------- NPC ----------
 
+    private static boolean isRealPlayer(MinecraftClient mc, Entity e) {
+        return e instanceof PlayerEntity && mc.getNetworkHandler() != null
+                && mc.getNetworkHandler().getPlayerListEntry(e.getUuid()) != null;
+    }
+
+    private static boolean nameMatches(String n) {
+        for (String k : npcName.split(",")) {
+            String kk = norm(k).trim();
+            if (!kk.isEmpty() && n.contains(kk)) return true;
+        }
+        return false;
+    }
+
     private static Entity findNpc(MinecraftClient mc) {
+        if (npcSet) { // zapisana pozycja: bierzemy żywą istotę (nie gracza z tab-listy) w jej pobliżu
+            Vec3d np = new Vec3d(npcX, npcY, npcZ);
+            Entity best = null;
+            double bd = 16.0;
+            for (Entity e : mc.world.getEntities()) {
+                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) continue;
+                double d = e.getPos().squaredDistanceTo(np);
+                if (d < bd) {
+                    bd = d;
+                    best = e;
+                }
+            }
+            return best;
+        }
         Entity best = null, armor = null;
         double bd = Double.MAX_VALUE, ad = Double.MAX_VALUE;
         for (Entity e : mc.world.getEntities()) {
             if (e == mc.player) continue;
             String n = norm(e.getName().getString());
             if (e.getCustomName() != null) n += " " + norm(e.getCustomName().getString());
-            if (!n.contains(npcName)) continue;
+            if (!nameMatches(n)) continue;
             double d = e.squaredDistanceTo(mc.player);
             if (e instanceof ArmorStandEntity) {
                 if (d < ad) {
                     ad = d;
                     armor = e;
                 }
-            } else if (d < bd) {
+            } else if (!isRealPlayer(mc, e) && d < bd) {
                 bd = d;
                 best = e;
             }
         }
         if (best != null) return best;
-        if (armor != null) { // nazwa wisi na hologramie: szukamy prawdziwego NPC obok
+        if (armor != null) { // napis wisi na hologramie: szukamy NPC obok (nie prawdziwego gracza)
             Entity near = null;
-            double nd = 9.0;
+            double nd = 12.0;
             for (Entity e : mc.world.getEntities()) {
-                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity)) continue;
+                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) continue;
                 double d = e.squaredDistanceTo(armor);
                 if (d < nd) {
                     nd = d;
@@ -381,6 +441,58 @@ public class RaceBot {
             return near != null ? near : armor;
         }
         return null;
+    }
+
+    /** Przycisk "Ustaw NPC": zapamiętuje NPC z celownika (albo najbliższego w 8 blokach) i jego pozycję. */
+    public static void setNpc(MinecraftClient mc) {
+        if (mc.player == null || mc.world == null) return;
+        Entity e = mc.targetedEntity;
+        if (e == null || e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) {
+            e = null;
+            double bd = 64.0;
+            for (Entity c : mc.world.getEntities()) {
+                if (c == mc.player || c instanceof ArmorStandEntity || !(c instanceof LivingEntity) || isRealPlayer(mc, c)) continue;
+                double d = c.squaredDistanceTo(mc.player);
+                if (d < bd) {
+                    bd = d;
+                    e = c;
+                }
+            }
+        }
+        if (e == null) {
+            BoatSpeedMod.msg(mc, "Nie widzę NPC w pobliżu - podejdź bliżej i patrz na niego");
+            return;
+        }
+        Vec3d p = e.getPos();
+        npcX = p.x;
+        npcY = p.y;
+        npcZ = p.z;
+        npcSet = true;
+        BoatSpeedMod.saveSettings();
+        BoatSpeedMod.msg(mc, "NPC zapisany: " + e.getName().getString() + " (" + (int) p.x + ", " + (int) p.y + ", " + (int) p.z + ")");
+    }
+
+    /** Ramka do podświetlenia NPC (rysowana w TrailRenderer), gdy bot idzie do niego. */
+    public static Box highlight() {
+        if (!enabled || !(state == State.SEARCH || state == State.WALK || state == State.JOINING)) return null;
+        if (target != null && !target.isRemoved()) return target.getBoundingBox().expand(0.15);
+        if (npcSet) return new Box(npcX - 0.4, npcY, npcZ - 0.4, npcX + 0.4, npcY + 1.9, npcZ + 0.4);
+        return null;
+    }
+
+    /** Linia od gracza do NPC (po wyznaczonej trasie). */
+    public static List<BoatSpeedMod.Frame> walkLine(MinecraftClient mc) {
+        List<BoatSpeedMod.Frame> l = new ArrayList<>();
+        if (!enabled || state != State.WALK || mc.player == null) return l;
+        Vec3d pp = mc.player.getPos();
+        l.add(new BoatSpeedMod.Frame(pp.x, pp.y + 0.1, pp.z, 0f));
+        for (int i = Math.max(0, pathIdx); i < path.size(); i++) {
+            BlockPos b = path.get(i);
+            l.add(new BoatSpeedMod.Frame(b.getX() + 0.5, b.getY() + 0.1, b.getZ() + 0.5, 0f));
+        }
+        Vec3d g = goal();
+        l.add(new BoatSpeedMod.Frame(g.x, g.y + 0.1, g.z, 0f));
+        return l;
     }
 
     private static boolean interact(MinecraftClient mc, Entity e) {
@@ -549,7 +661,7 @@ public class RaceBot {
                 break;
             }
         }
-        goalPos = target.getPos();
+        goalPos = goal();
         List<BlockPos> found = findPath(w, start, goalPos);
         path.clear();
         path.addAll(found);
@@ -574,9 +686,10 @@ public class RaceBot {
             ty = t.getY();
             if (Math.hypot(tx - p.getX(), tz - p.getZ()) < 0.4 && Math.abs(p.getY() - ty) < 1.5) pathIdx++;
         } else {
-            tx = target.getX();
-            tz = target.getZ();
-            ty = target.getY();
+            Vec3d g = goal();
+            tx = g.x;
+            tz = g.z;
+            ty = g.y;
         }
         double dx = tx - p.getX(), dz = tz - p.getZ();
         float want = (float) Math.toDegrees(Math.atan2(-dx, dz));

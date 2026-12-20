@@ -6,44 +6,50 @@ import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * AUTO: bez nagrywania. Co tick czytamy bloki wokół łódki (siatka z marginesem na szerokość łódki),
- * wyznaczamy środek drogi, jedziemy po nim i rysujemy trasę jako cienką linię.
- * Kierunki liczymy jako kąt a w płaszczyźnie XZ: wektor = (cos a, sin a).
+ * AUTO (legit): czytamy bloki wokół łódki, wyznaczamy środek drogi i JEDZIEMY NACISKAJĄC PRAWDZIWE KLAWISZE
+ * (W/A/D/S) jak gracz. Prędkość i skręt wynikają z normalnej fizyki łódki, więc serwer nie widzi nielegalnych ruchów
+ * (wcześniej ustawiana na sztywno prędkość była cofana na wodzie i szkle, gdzie łódka naturalnie jedzie wolniej).
+ * Kierunki w płaszczyźnie XZ: kąt a, wektor = (cos a, sin a); yaw łódki = a - 90°.
  */
 public class AutoPilot {
     public static boolean active = false;
     public static double curSpeed = 0;
-    public static double maxTurnDeg = 14;   // jak szybko wolno skręcać (°/tick) - suwak w menu
-    public static double cornerSlow = 0.7;  // jak mocno zwalniać w zakrętach (0-1) - suwak w menu
-    public static double wallMargin = 0.85; // odstęp od ściany (bloki) - suwak w menu; łódka ma ~0.69 połowy szerokości
+    public static double maxTurnDeg = 14;   // (zachowane w zapisie ustawień; sterowanie idzie klawiszami)
+    public static double cornerSlow = 0.7;  // jak mocno zwalniać w zakrętach (0-1)
+    public static double wallMargin = 0.85; // odstęp od ściany (bloki)
+    public static double steerDead = 3.0;   // martwa strefa skrętu (stopnie) - większa = spokojniej
+    public static boolean ignoreFloor = true; // nie sprawdzaj podłoża (woda/szkło/lód - liczą się tylko ściany)
+    public static int grace = 0;            // wstrzymaj wykrywanie "utknięcia" (odliczanie przed startem)
+    public static int launch = 0;           // ticki "jedź prosto" tuż po wejściu do łódki
     /** Wyznaczona trasa przed łódką (do rysowania linii). */
     public static final List<BoatSpeedMod.Frame> path = new ArrayList<>();
 
-    private static final int STEPS = 24;       // ile odcinków trasy przed łódką
-    private static final double STEP = 2.0;    // długość odcinka (bloki)
-    private static final double MAXR = 24.0;   // zasięg promieni
+    private static final int STEPS = 24;
+    private static final double STEP = 2.0;
+    private static final double MAXR = 24.0;
     private static final double RAY_STEP = 0.5;
 
-    // siatka bloków wokół łódki, liczona leniwie (0 = nieznane, 1 = wolne, 2 = zablokowane)
     private static final int R = 32, N = 2 * R + 1;
     private static final byte[] grid = new byte[N * N];
     private static ClientWorld world;
     private static int gx0, gz0, gy;
+    private static int gcx, gcz, gAge = 999, gLastY = Integer.MIN_VALUE;
+    private static double gby;
 
     private static double heading = 0;
-    private static double lastX, lastZ;
-    private static int stuck = 0, noRoad = 0, recover = 0, recoveries = 0, calm = 0, logCool = 0;
-    private static double tgtSpeed = 0, angT = 0;
+    private static float lastYaw = 0;
+    private static boolean ourBack = false, keysHeld = false;
+    private static int stuck = 0, noRoad = 0, reverse = 0, recoveries = 0, calm = 0, logCool = 0;
 
-    /** Wpis do zakładki Historia (nie częściej niż co sekundę), żeby było widać, dlaczego AUTO zwolniło. */
     private static void note(String s) {
         if (logCool == 0) {
             BoatSpeedMod.log("AUTO: " + s);
@@ -51,8 +57,7 @@ public class AutoPilot {
         }
     }
 
-    /** Pozwala botowi (RaceBot) wstrzymać wykrywanie "utknięcia" na czas odliczania przed startem. */
-    public static int grace = 0;
+    // ---------- start / stop ----------
 
     public static void toggle() {
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -67,27 +72,20 @@ public class AutoPilot {
         AbstractBoatEntity boat = null;
         if (mc.player != null && mc.player.getVehicle() instanceof AbstractBoatEntity b) boat = b;
         if (boat == null) {
-            if (announce) say(mc, "Najpierw wsiądź do łódki");
+            if (announce) BoatSpeedMod.msg(mc, "Najpierw wsiądź do łódki");
             return false;
         }
         if (BoatSpeedMod.recording) BoatSpeedMod.toggleRecord();
         BoatSpeedMod.following = false;
-        Vec3d v = boat.getVelocity();
-        double hs = Math.hypot(v.x, v.z);
-        heading = hs > 0.15 ? Math.atan2(v.z, v.x) : Math.toRadians(boat.getYaw()) + Math.PI / 2;
-        curSpeed = hs;
-        tgtSpeed = hs;
-        angT = heading;
-        lastX = boat.getX();
-        lastZ = boat.getZ();
+        lastYaw = boat.getYaw();
         stuck = 0;
         noRoad = 0;
-        recover = 0;
+        reverse = 0;
         recoveries = 0;
         calm = 0;
         path.clear();
         active = true;
-        if (announce) say(mc, "AUTO włączony (S = hamulec i wyłączenie)");
+        if (announce) BoatSpeedMod.msg(mc, "AUTO włączony (S = hamulec i wyłączenie)");
         return true;
     }
 
@@ -95,22 +93,35 @@ public class AutoPilot {
         active = false;
         path.clear();
         curSpeed = 0;
-        if (message != null) say(mc, message);
+        releaseKeys(mc);
+        if (message != null) BoatSpeedMod.msg(mc, message);
     }
 
-    private static void say(MinecraftClient mc, String s) {
-        BoatSpeedMod.msg(mc, s);
+    private static void apply(MinecraftClient mc, boolean f, boolean b, boolean l, boolean r) {
+        mc.options.forwardKey.setPressed(f);
+        mc.options.backKey.setPressed(b);
+        mc.options.leftKey.setPressed(l);
+        mc.options.rightKey.setPressed(r);
+        ourBack = b;
+        keysHeld = true;
+    }
+
+    private static void releaseKeys(MinecraftClient mc) {
+        if (!keysHeld) return;
+        mc.options.forwardKey.setPressed(false);
+        mc.options.backKey.setPressed(false);
+        mc.options.leftKey.setPressed(false);
+        mc.options.rightKey.setPressed(false);
+        ourBack = false;
+        keysHeld = false;
     }
 
     // ---------- czytanie świata (siatka) ----------
 
-    private static int gcx, gcz, gAge = 999, gLastY = Integer.MIN_VALUE;
-    private static double gby;
-
-    /** Siatka jest używana ponownie przez kilka ticków (mniej odczytów świata), przebudowa gdy łódka odjedzie. */
+    /** Siatka jest używana ponownie przez kilka ticków; przebudowa gdy łódka odjedzie. Poziom stabilny (bez skakania na wodzie). */
     private static void beginGrid(ClientWorld w, double bx, double by, double bz) {
         int ix = (int) Math.floor(bx), iz = (int) Math.floor(bz);
-        int yy = (int) Math.floor(by + 0.1);
+        int yy = (int) Math.floor(by + 0.5);
         gby = by;
         if (world != w || Math.abs(ix - gcx) > 8 || Math.abs(iz - gcz) > 8 || yy != gLastY || ++gAge > 40) {
             world = w;
@@ -130,16 +141,16 @@ public class AutoPilot {
         BlockState st = world.getBlockState(p);
         VoxelShape sh = st.getCollisionShape(world, p);
         if (!sh.isEmpty()) {
-            // blok na wysokości łódki: ściana, chyba że to płyta/dywan, po którym jedziemy (górna krawędź nie wyżej niż łódka)
             double top = gy + sh.getMax(Direction.Axis.Y);
-            return top > gby + 0.06;
+            if (top > gby + 0.06) return true; // ściana
         }
+        if (ignoreFloor) return false;
         BlockPos f1 = new BlockPos(ix, gy - 1, iz);
         BlockState s1 = world.getBlockState(f1);
         if (!s1.getCollisionShape(world, f1).isEmpty() || !s1.getFluidState().isEmpty()) return false;
         BlockPos f2 = new BlockPos(ix, gy - 2, iz);
         BlockState s2 = world.getBlockState(f2);
-        return s2.getCollisionShape(world, f2).isEmpty() && s2.getFluidState().isEmpty(); // brak podłoża
+        return s2.getCollisionShape(world, f2).isEmpty() && s2.getFluidState().isEmpty();
     }
 
     private static boolean cellBlocked(int ix, int iz) {
@@ -154,7 +165,6 @@ public class AutoPilot {
         return g == 2;
     }
 
-    /** Czy łódka (kwadrat o połowie szerokości m) może stać w punkcie (x,z). */
     private static boolean pointFree(double x, double z, double m) {
         int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
         if (cellBlocked(ix, iz)) return false;
@@ -209,7 +219,6 @@ public class AutoPilot {
             }
             a = a + 0.6 * (bestAng - a);
 
-            // centrowanie między ścianami (lewo = a + 90°, prawo = a - 90°)
             double dl = ray(x, z, a + Math.PI / 2, 6.0, m);
             double dr = ray(x, z, a - Math.PI / 2, 6.0, m);
             double off = 0;
@@ -224,13 +233,11 @@ public class AutoPilot {
         }
     }
 
-    /** Kierunek z największą wolną przestrzenią w pełnym okręgu (gdy utknęliśmy). */
     private static double bestOpenDirection(double bx, double bz, double m) {
         double best = -1, bestAng = heading;
         for (int i = 0; i < 24; i++) {
             double ang = i * (Math.PI * 2 / 24);
             double clear = ray(bx, bz, ang, 12.0, m);
-            // lekko preferuj kierunek, w którym jechaliśmy
             double score = clear - Math.abs(wrap(ang - heading)) * 0.8;
             if (score > best) {
                 best = score;
@@ -240,10 +247,10 @@ public class AutoPilot {
         return bestAng;
     }
 
-    // ---------- jazda ----------
+    // ---------- jazda (klawiszami) ----------
 
     public static void tick(MinecraftClient mc, AbstractBoatEntity boat) {
-        if (mc.options.backKey.isPressed()) {
+        if (!ourBack && mc.options.backKey.isPressed()) { // gracz sam wcisnął S
             stop(mc, "AUTO wyłączony (hamulec)");
             return;
         }
@@ -254,37 +261,29 @@ public class AutoPilot {
         double bx = boat.getX(), by = boat.getY(), bz = boat.getZ();
         beginGrid(w, bx, by, bz);
 
-        // wykrycie cofnięcia łódki przez serwer (rubber-band): zwolnij, zamiast pędzić dalej
-        double progress = (bx - lastX) * Math.cos(heading) + (bz - lastZ) * Math.sin(heading);
-        if (progress < -0.8) {
-            curSpeed = Math.min(curSpeed, 0.3);
-            tgtSpeed = Math.min(tgtSpeed, 0.3);
-            note("serwer cofnął łódkę");
-        }
+        float yaw = boat.getYaw();
+        heading = Math.toRadians(yaw) + Math.PI / 2;     // dokąd naprawdę jest skierowana łódka
+        Vec3d vel = boat.getVelocity();
+        double v = Math.hypot(vel.x, vel.z);
+        curSpeed = v;
 
         double m = wallMargin;
         plan(bx, by, bz, heading, m);
-        if (path.size() < 4) plan(bx, by, bz, heading, m * 0.6);   // wąsko: poluzuj margines
+        if (path.size() < 4) plan(bx, by, bz, heading, m * 0.6);
         if (path.size() < 4) plan(bx, by, bz, heading, m * 0.45);
         int n = path.size();
 
-        double target = BoatSpeedMod.speed;
+        double target = BoatSpeedMod.speed;      // tu: maksymalna prędkość, reszta to fizyka łódki
         double ang = heading;
-        double ahead = MAXR;
+        double ahead = ray(bx, bz, heading, MAXR, m * 0.8);
 
-        if (recover > 0) {
-            // odzyskiwanie: skręć w stronę najbardziej otwartej przestrzeni i jedź powoli
-            recover--;
-            ang = bestOpenDirection(bx, bz, m * 0.6);
-            target = Math.min(target, 0.35);
-        } else if (n >= 3) {
+        if (n >= 3) {
             noRoad = 0;
-            double look = clamp(curSpeed * 4.0 + 3.0, 3.0, 10.0);
+            double look = clamp(v * 4.0 + 3.0, 3.0, 10.0);
             int idx = (int) clamp(Math.round(look / STEP), 1, n - 1);
             BoatSpeedMod.Frame t = path.get(idx);
             ang = Math.atan2(t.z() - bz, t.x() - bx);
 
-            // im ostrzejszy zakręt przed nami, tym wolniej
             double curv = Math.abs(wrap(ang - heading));
             int far = Math.min(n - 1, idx * 2);
             if (far > idx) {
@@ -292,58 +291,70 @@ public class AutoPilot {
                 curv = Math.max(curv, Math.abs(wrap(Math.atan2(a2.z() - a1.z(), a2.x() - a1.x()) - heading)));
             }
             target *= clamp(1.0 - curv / (Math.PI / 2) * cornerSlow, 0.3, 1.0);
-
-            // hamowanie zależne od wolnej drogi przed łódką
-            ahead = ray(bx, bz, heading, MAXR, m * 0.8);
-            target = Math.min(target, 0.07 * ahead + 0.25);
+            target = Math.min(target, 0.12 * ahead + 0.25);
         } else {
-            // prawie brak drogi: tryb odzyskiwania
-            if (grace == 0 && ++noRoad > 3) {
-                note("brak drogi, odzyskuję");
-                recover = 25;
+            target = Math.min(target, 0.5);      // brak drogi: jedź prosto powoli, nie rzucaj się
+            if (grace == 0 && ++noRoad > 40) {
+                note("brak drogi, cofam");
+                reverse = 25;
+                noRoad = 0;
                 if (++recoveries > 6) {
                     stop(mc, "AUTO: nie znajduję drogi");
                     return;
                 }
             }
-            target = 0.2;
         }
 
-        // wygładzanie: cel prędkości i kierunku nie skacze z ticka na tick (to dawało szarpanie)
-        tgtSpeed += (target - tgtSpeed) * (target < tgtSpeed ? 0.5 : 0.2);
-        angT += wrap(ang - angT) * 0.6;
-        double maxTurn = Math.toRadians(maxTurnDeg) * clamp(1.3 - curSpeed * 0.4, 0.5, 1.0);
-        heading += clamp(wrap(angT - heading), -maxTurn, maxTurn);
-        double brake = ahead < 4.0 ? 0.35 : 0.10;
-        curSpeed = Math.max(0, curSpeed + clamp(tgtSpeed - curSpeed, -brake, 0.07));
+        // start wyścigu: jedź prosto przed siebie (żeby nie ruszyć do tyłu przez zły kierunek z planera)
+        if (launch > 0) {
+            launch--;
+            if (ahead < 3.0) launch = 0;
+            else ang = heading;
+        }
 
-        double vx = Math.cos(heading) * curSpeed;
-        double vz = Math.sin(heading) * curSpeed;
-        double vy = BoatSpeedMod.ghostWalls ? 0.0 : boat.getVelocity().y;
-        boat.setVelocity(vx, vy, vz);
-        boat.setYaw((float) Math.toDegrees(heading - Math.PI / 2));
-        boat.setInputs(false, false, false, false);
+        boolean fwd, back = false;
+        if (reverse > 0) {
+            reverse--;
+            ang = bestOpenDirection(bx, bz, m * 0.6);
+            fwd = false;
+            back = true;
+        } else {
+            fwd = true;
+        }
 
-        double moved = Math.hypot(bx - lastX, bz - lastZ);
-        lastX = bx;
-        lastZ = bz;
-        if (curSpeed > 0.25 && moved < 0.05 && grace == 0) {
-            if (++stuck > 12) {
+        // sterowanie klawiszami A/D z przewidywaniem (łódka na lodzie długo się kręci po puszczeniu klawisza)
+        double want = Math.toDegrees(ang) - 90.0;
+        float err = MathHelper.wrapDegrees((float) (want - yaw));
+        float rate = MathHelper.wrapDegrees(yaw - lastYaw);
+        lastYaw = yaw;
+        float pred = err - rate * Math.abs(rate) / 2.0f;
+        boolean left = pred < -steerDead, right = pred > steerDead;
+        if (reverse > 0 || back) { // przy cofaniu odwróć skręt
+            boolean l2 = left;
+            left = right;
+            right = l2;
+        }
+        if (fwd) fwd = v < target && Math.abs(err) < 80f;
+
+        // utknięcie: gaz wciśnięty, a łódka stoi
+        if (!back && fwd && v < 0.03 && grace == 0 && launch == 0) {
+            if (++stuck > 30) {
                 stuck = 0;
-                note("łódka stoi, odzyskuję");
-                recover = 25;
+                note("łódka stoi, cofam");
+                reverse = 25;
                 if (++recoveries > 6) {
                     stop(mc, "AUTO: łódka utknęła");
                     return;
                 }
             }
-            calm = 0;
         } else {
             stuck = 0;
-            if (++calm > 100) {
+            if (v > 0.3 && ++calm > 100) {
                 calm = 0;
                 recoveries = 0;
             }
         }
+
+        apply(mc, fwd, back, left, right);
     }
 }

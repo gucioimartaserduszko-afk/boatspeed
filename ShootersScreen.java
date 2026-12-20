@@ -24,10 +24,11 @@ public class ShootersScreen extends Screen {
 
     private static final int SW = 100, HH = 38, LW = 146, ROW = 28;
     private static final String[] NAV = {"Przedmioty", "Ustawienia", "Historia", "Configi", "Motywy"};
-    private static final String[] FEAT = {"Wyścig", "AUTO", "Boat Speed", "Noclip", "Trail", "Follow", "Nagrywanie"};
+    private static final String[] FEAT = {"Full auto", "Webhook", "AUTO", "Boat Speed", "Noclip", "Trail", "Follow", "Nagrywanie"};
     private static final String[] DESC = {
-            "Sam idzie do Mikołaja, wchodzi do wyścigu, jedzie 3 okrążenia i tak w kółko.",
-            "Czyta ściany przed łódką i sam jedzie środkiem drogi.",
+            "Sam idzie do NPC Wyścigi łódek, jedzie 3 okrążenia i tak w kółko.",
+            "Powiadomienia Discord: pełny ekwipunek i limit skarpet.",
+            "Czyta ściany i jedzie środkiem drogi, naciskając klawisze jak gracz.",
             "Stała prędkość po przytrzymaniu W.",
             "Łódka przelatuje przez ściany.",
             "Cienka linia pokazuje trasę (nagraną albo z AUTO).",
@@ -44,6 +45,8 @@ public class ShootersScreen extends Screen {
     private int renameIdx = -1;
     private String renameBuf = "";
     private Card dragCard = null;
+    private boolean webEdit = false;
+    private String webBuf = "";
     private int cardH = 44, cardGap = 6;
 
     public ShootersScreen() {
@@ -359,7 +362,7 @@ public class ShootersScreen extends Screen {
         if (page == 0) {
             switch (feat) {
                 case 0 -> {
-                    l.add(toggle("Farma wyścigów", () -> RaceBot.enabled ? RaceBot.status : "full auto",
+                    l.add(toggle("Full auto", () -> RaceBot.enabled ? RaceBot.status : "do NPC i w kółko",
                             () -> RaceBot.enabled, v -> { if (v != RaceBot.enabled) RaceBot.toggle(); }));
                     l.add(stepper("Limit skarpet", () -> String.valueOf(RaceBot.sockLimit),
                             () -> RaceBot.sockLimit = Math.max(50, RaceBot.sockLimit - 50),
@@ -368,33 +371,48 @@ public class ShootersScreen extends Screen {
                             + "   (w EQ " + RaceBot.sockInEq + ")"));
                     l.add(info("Wyścigi", () -> RaceBot.racesDone + "   rekord "
                             + (RaceBot.bestRaceMs > 0 ? RaceHud.fmt(RaceBot.bestRaceMs) : "—")));
+                    l.add(toggle("Ustaw NPC", () -> RaceBot.npcSet ? "zapisany" : "stań przy NPC i kliknij",
+                            () -> false, v -> RaceBot.setNpc(net.minecraft.client.MinecraftClient.getInstance())));
                     l.add(toggle("Reset licznika", () -> "zeruje skarpety i wyścigi", () -> false,
                             v -> RaceBot.resetCounters()));
                 }
                 case 1 -> {
+                    l.add(toggle("Powiadomienia", () -> Webhook.valid(RaceBot.webhookUrl) ? "włączone" : "brak adresu",
+                            () -> RaceBot.webhookOn, v -> RaceBot.webhookOn = v));
+                    l.add(toggle("Wyślij test", () -> "sprawdź webhook", () -> false,
+                            v -> {
+                                if (Webhook.valid(RaceBot.webhookUrl)) Webhook.send("Test: webhook działa.");
+                                else BoatSpeedMod.log("Webhook: wpisz poprawny adres");
+                            }));
+                }
+                case 2 -> {
                     l.add(toggle("Włączony", () -> AutoPilot.active ? "jedzie sam" : "S = hamulec",
                             () -> AutoPilot.active, v -> { if (v != AutoPilot.active) AutoPilot.toggle(); }));
-                    l.add(speedSlider());
-                    l.add(slider("Zwrot", () -> AutoPilot.maxTurnDeg, v -> AutoPilot.maxTurnDeg = v, 6, 30, 1,
-                            () -> String.format("%.0f°/tick", AutoPilot.maxTurnDeg)));
+                    l.add(slider("Prędkość maks.", () -> BoatSpeedMod.speed, v -> BoatSpeedMod.speed = v,
+                            BoatSpeedMod.MIN_SPEED, BoatSpeedMod.MAX_SPEED, 0.05,
+                            () -> String.format("%.2f b/tick", BoatSpeedMod.speed)));
+                    l.add(slider("Martwa strefa skrętu", () -> AutoPilot.steerDead, v -> AutoPilot.steerDead = v, 1, 10, 1,
+                            () -> String.format("%.0f°", AutoPilot.steerDead)));
                     l.add(slider("Zwalnianie w zakrętach", () -> AutoPilot.cornerSlow, v -> AutoPilot.cornerSlow = v,
                             0, 1, 0.05, () -> String.format("%.0f%%", AutoPilot.cornerSlow * 100)));
                     l.add(slider("Odstęp od ściany", () -> AutoPilot.wallMargin, v -> AutoPilot.wallMargin = v,
                             0.5, 1.6, 0.05, () -> String.format("%.2f bl.", AutoPilot.wallMargin)));
+                    l.add(toggle("Sprawdzaj podłoże", () -> "wyłącz na wodzie/szkle", () -> !AutoPilot.ignoreFloor,
+                            v -> AutoPilot.ignoreFloor = !v));
                 }
-                case 2 -> {
+                case 3 -> {
                     l.add(toggle("Włączony", () -> "przytrzymaj W", () -> BoatSpeedMod.speedEnabled,
                             v -> BoatSpeedMod.speedEnabled = v));
                     l.add(speedSlider());
                 }
-                case 3 -> l.add(toggle("Włączony", () -> "przez ściany", () -> BoatSpeedMod.ghostWalls,
+                case 4 -> l.add(toggle("Włączony", () -> "przez ściany", () -> BoatSpeedMod.ghostWalls,
                         v -> BoatSpeedMod.ghostWalls = v));
-                case 4 -> {
+                case 5 -> {
                     l.add(trailToggle());
                     l.add(toggle("Cząsteczki", () -> "zapasowy ślad", () -> BoatSpeedMod.showParticles,
                             v -> BoatSpeedMod.showParticles = v));
                 }
-                case 5 -> {
+                case 6 -> {
                     l.add(toggle("Włączony", ShootersScreen::activeName, () -> BoatSpeedMod.following,
                             v -> { if (v != BoatSpeedMod.following) BoatSpeedMod.toggleFollow(); }));
                     l.add(lapsStepper());
@@ -441,7 +459,7 @@ public class ShootersScreen extends Screen {
 
     private int cardsX() { return page == 0 ? cx() + LW + 14 : cx() + 8; }
     private int cardsW() { return page == 0 ? cw() - LW - 22 : cw() - 16; }
-    private int cardsY() { return page == 0 ? cy() + 40 : (page == 4 ? cy() + 100 : cy() + 36); }
+    private int cardsY() { return page == 0 ? (feat == 1 ? cy() + 112 : cy() + 40) : (page == 4 ? cy() + 100 : cy() + 36); }
 
     private void drawCard(DrawContext c, Card k, int mx, int my) {
         rr(c, k.x, k.y, k.w, k.h, 5, in(mx, my, k.x, k.y, k.w, k.h) ? cCardH : cCard);
@@ -635,23 +653,25 @@ public class ShootersScreen extends Screen {
     private boolean featOn(int i) {
         return switch (i) {
             case 0 -> RaceBot.enabled;
-            case 1 -> AutoPilot.active;
-            case 2 -> BoatSpeedMod.speedEnabled;
-            case 3 -> BoatSpeedMod.ghostWalls;
-            case 4 -> BoatSpeedMod.showTrail;
-            case 5 -> BoatSpeedMod.following;
+            case 1 -> RaceBot.webhookOn && Webhook.valid(RaceBot.webhookUrl);
+            case 2 -> AutoPilot.active;
+            case 3 -> BoatSpeedMod.speedEnabled;
+            case 4 -> BoatSpeedMod.ghostWalls;
+            case 5 -> BoatSpeedMod.showTrail;
+            case 6 -> BoatSpeedMod.following;
             default -> BoatSpeedMod.recording;
         };
     }
 
     private String featSub(int i) {
         return switch (i) {
-            case 0 -> RaceBot.enabled ? RaceBot.status : "full auto";
-            case 1 -> AutoPilot.active ? "jedzie sam" : "sam wyznacza trasę";
-            case 2 -> String.format("%.2f b/tick", BoatSpeedMod.speed);
-            case 3 -> "przez ściany";
-            case 4 -> "cienka linia trasy";
-            case 5 -> BoatSpeedMod.following ? "jedzie po trasie" : activeName();
+            case 0 -> RaceBot.enabled ? RaceBot.status : "do NPC i w kółko";
+            case 1 -> Webhook.valid(RaceBot.webhookUrl) ? (RaceBot.webhookOn ? "włączony" : "wyłączony") : "wklej adres";
+            case 2 -> AutoPilot.active ? "jedzie sam" : "sam wyznacza trasę";
+            case 3 -> String.format("%.2f b/tick", BoatSpeedMod.speed);
+            case 4 -> "przez ściany";
+            case 5 -> "cienka linia trasy";
+            case 6 -> BoatSpeedMod.following ? "jedzie po trasie" : activeName();
             default -> BoatSpeedMod.recording ? BoatSpeedMod.fmt(BoatSpeedMod.recordingElapsedMs()) : "nagraj trasę";
         };
     }
@@ -680,7 +700,47 @@ public class ShootersScreen extends Screen {
         int px = cardsX(), pw = cardsW();
         text(c, FEAT[feat], px, cy() + 8, cHi);
         text(c, fit(DESC[feat], pw), px, cy() + 21, cDim);
+        if (feat == 1) renderWebhook(c, mx, my);
         for (Card k : cards()) drawCard(c, k, mx, my);
+    }
+
+    // --- Webhook ---
+
+    private int webX() { return cardsX(); }
+    private int webY() { return cy() + 40; }
+    private int webW() { return cardsW(); }
+
+    private void renderWebhook(DrawContext c, int mx, int my) {
+        int x = webX(), y = webY(), w = webW();
+        boolean ok = Webhook.valid(webEdit ? webBuf : RaceBot.webhookUrl);
+        bordered(c, x, y, w, 28, 6, cInput, webEdit ? acc : cLine);
+        String val = webEdit ? webBuf : RaceBot.webhookUrl;
+        if (val.isEmpty()) {
+            text(c, "Kliknij i wklej adres webhooka (Ctrl+V)", x + 9, y + 10, cDim);
+        } else {
+            String shown = val;
+            while (shown.length() > 1 && tw(shown) > w - 22) shown = shown.substring(1);
+            if (shown.length() < val.length()) shown = ".." + shown.substring(Math.min(2, shown.length()));
+            text(c, shown, x + 9, y + 10, ok ? cText : cRed);
+            if (webEdit && (System.currentTimeMillis() / 500) % 2 == 0) {
+                int cxp = x + 9 + tw(shown);
+                c.fill(cxp, y + 7, cxp + 1, y + 21, cHi);
+            }
+        }
+        String hint = webEdit ? "Enter = zapisz   Esc = anuluj   Ctrl+Backspace = wyczyść"
+                : (ok ? "Adres poprawny." : "Adres webhooka z Discorda (Ustawienia kanału > Integracje).");
+        text(c, fit(hint, w), x, y + 33, ok && !webEdit ? cGreen : cDim);
+        text(c, fit("Powiadamia, gdy ekwipunek jest pełny oraz gdy zbierzesz maksimum skarpet", w), x, y + 47, cDim);
+        text(c, fit("(" + RaceBot.sockLimit + ") i Full auto sam się wyłączy.", w), x, y + 59, cDim);
+    }
+
+    private void commitWeb() {
+        if (webEdit) {
+            RaceBot.webhookUrl = webBuf.trim();
+            BoatSpeedMod.saveSettings();
+            if (!RaceBot.webhookUrl.isEmpty() && !Webhook.valid(RaceBot.webhookUrl)) BoatSpeedMod.log("Webhook: to nie jest adres webhooka Discorda");
+        }
+        webEdit = false;
     }
 
     // --- Ustawienia ---
@@ -810,6 +870,7 @@ public class ShootersScreen extends Screen {
         if (button != 0) return super.mouseClicked(mxRaw, myRaw, button);
         layout();
         double mx = mxRaw / sc(), my = myRaw / sc();
+        if (webEdit && !(page == 0 && feat == 1 && in(mx, my, webX(), webY(), webW(), 28))) commitWeb();
 
         if (renameIdx >= 0) {
             int r = renameIdx - cfgScroll;
@@ -854,6 +915,13 @@ public class ShootersScreen extends Screen {
                         feat = i;
                         return true;
                     }
+                }
+                if (feat == 1 && in(mx, my, webX(), webY(), webW(), 28)) {
+                    if (!webEdit) {
+                        webEdit = true;
+                        webBuf = RaceBot.webhookUrl;
+                    }
+                    return true;
                 }
                 for (Card k : cards()) if (clickCard(k, mx, my)) return true;
             }
@@ -940,6 +1008,10 @@ public class ShootersScreen extends Screen {
 
     @Override
     public boolean charTyped(char chr, int modifiers) {
+        if (webEdit) {
+            if (chr >= 32 && chr != 127 && webBuf.length() < 400) webBuf += chr;
+            return true;
+        }
         if (renameIdx >= 0) {
             if (chr >= 32 && chr != 127 && renameBuf.length() < 24) renameBuf += chr;
             return true;
@@ -949,6 +1021,24 @@ public class ShootersScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (webEdit) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                webEdit = false;
+            } else if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                commitWeb();
+            } else if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+                if (hasControlDown()) webBuf = "";
+                else if (!webBuf.isEmpty()) webBuf = webBuf.substring(0, webBuf.length() - 1);
+            } else if (keyCode == GLFW.GLFW_KEY_V && hasControlDown() && client != null) {
+                String clip = client.keyboard.getClipboard();
+                if (clip != null) {
+                    clip = clip.replaceAll("[\\r\\n\\t ]", "");
+                    webBuf = (webBuf + clip);
+                    if (webBuf.length() > 400) webBuf = webBuf.substring(0, 400);
+                }
+            }
+            return true;
+        }
         if (renameIdx >= 0) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 renameIdx = -1;

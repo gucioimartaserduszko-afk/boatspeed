@@ -7,5 +7,5 @@
   "key.boatspeed.auto": "Toggle AUTO (self-driving)",
   "key.boatspeed.configs": "Open Configs (saved routes)",
   "key.boatspeed.nextcfg": "Next saved route",
-  "key.boatspeed.bot": "Toggle race farm bot"
+  "key.boatspeed.bot": "Full auto"
 }

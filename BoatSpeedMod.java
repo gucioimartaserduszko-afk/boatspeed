@@ -157,7 +157,7 @@ public class BoatSpeedMod implements ClientModInitializer {
     public static void toggleRecord() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (!recording) {
-            AutoPilot.active = false;
+            AutoPilot.stop(MinecraftClient.getInstance(), null);
             if (currentBoat(mc) == null) {
                 msg(mc, "Najpierw wsiądź do łódki");
                 return;
@@ -327,7 +327,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             msg(mc, "Najpierw wsiądź do łódki");
             return;
         }
-        AutoPilot.active = false;
+        AutoPilot.stop(MinecraftClient.getInstance(), null);
         if (recording) {
             stopRecording(mc);
         }
@@ -382,7 +382,15 @@ public class BoatSpeedMod implements ClientModInitializer {
             RaceBot.sockCollected = (int) Math.max(0, num(p, "sockCollected", RaceBot.sockCollected));
             RaceBot.racesDone = (int) Math.max(0, num(p, "racesDone", RaceBot.racesDone));
             RaceBot.bestRaceMs = (long) Math.max(0, num(p, "bestRaceMs", RaceBot.bestRaceMs));
-            RaceBot.npcName = p.getProperty("npcName", RaceBot.npcName).trim().toLowerCase();
+            RaceBot.npcName = p.getProperty("npcKeys", RaceBot.npcName).trim().toLowerCase();
+            RaceBot.npcSet = Boolean.parseBoolean(p.getProperty("npcSet", "false"));
+            RaceBot.npcX = num(p, "npcX", 0);
+            RaceBot.npcY = num(p, "npcY", 0);
+            RaceBot.npcZ = num(p, "npcZ", 0);
+            RaceBot.webhookUrl = p.getProperty("webhookUrl", "").trim();
+            RaceBot.webhookOn = Boolean.parseBoolean(p.getProperty("webhookOn", "true"));
+            AutoPilot.steerDead = Math.max(1, Math.min(10, num(p, "steerDead", AutoPilot.steerDead)));
+            AutoPilot.ignoreFloor = Boolean.parseBoolean(p.getProperty("ignoreFloor", "true"));
             RaceBot.sockKey = p.getProperty("sockKey", RaceBot.sockKey).trim().toLowerCase();
             AutoPilot.cornerSlow = Math.max(0, Math.min(1, num(p, "autoSlow", AutoPilot.cornerSlow)));
         } catch (Exception ignored) {
@@ -410,7 +418,15 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("sockCollected", String.valueOf(RaceBot.sockCollected));
             p.setProperty("racesDone", String.valueOf(RaceBot.racesDone));
             p.setProperty("bestRaceMs", String.valueOf(RaceBot.bestRaceMs));
-            p.setProperty("npcName", RaceBot.npcName);
+            p.setProperty("npcKeys", RaceBot.npcName);
+            p.setProperty("npcSet", String.valueOf(RaceBot.npcSet));
+            p.setProperty("npcX", String.valueOf(RaceBot.npcX));
+            p.setProperty("npcY", String.valueOf(RaceBot.npcY));
+            p.setProperty("npcZ", String.valueOf(RaceBot.npcZ));
+            p.setProperty("webhookUrl", RaceBot.webhookUrl);
+            p.setProperty("webhookOn", String.valueOf(RaceBot.webhookOn));
+            p.setProperty("steerDead", String.valueOf(AutoPilot.steerDead));
+            p.setProperty("ignoreFloor", String.valueOf(AutoPilot.ignoreFloor));
             p.setProperty("sockKey", RaceBot.sockKey);
             p.setProperty("autoSlow", String.valueOf(AutoPilot.cornerSlow));
             try (OutputStream out = Files.newOutputStream(setFile)) { p.store(out, "shooters.mods boat"); }
@@ -480,7 +496,7 @@ public class BoatSpeedMod implements ClientModInitializer {
         if (mc.player == null) {
             if (recording) stopRecording(mc);
             following = false;
-            AutoPilot.active = false;
+            AutoPilot.stop(MinecraftClient.getInstance(), null);
             RaceBot.onDisconnect();
             return;
         }
@@ -495,8 +511,7 @@ public class BoatSpeedMod implements ClientModInitializer {
         if (boat == null) {
             stopRecording(mc);
             following = false;
-            AutoPilot.active = false;
-            AutoPilot.path.clear();
+            AutoPilot.stop(mc, null);
             return;
         }
 
