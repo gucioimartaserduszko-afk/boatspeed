@@ -79,11 +79,13 @@ public class BoatSpeedMod implements ClientModInitializer {
     private static int lostTicks = 0;
     private static AbstractBoatEntity lastBoat = null;
 
-    private static KeyBinding openGui, toggleSpeed, toggleRecord, toggleFollow, toggleAuto;
+    private static KeyBinding openGui, openCfgGui, nextCfg, toggleSpeed, toggleRecord, toggleFollow, toggleAuto;
 
     @Override
     public void onInitializeClient() {
         openGui = reg("key.boatspeed.gui", GLFW.GLFW_KEY_RIGHT_SHIFT);
+        openCfgGui = reg("key.boatspeed.configs", GLFW.GLFW_KEY_UNKNOWN);
+        nextCfg = reg("key.boatspeed.nextcfg", GLFW.GLFW_KEY_UNKNOWN);
         toggleSpeed = reg("key.boatspeed.speed", GLFW.GLFW_KEY_UNKNOWN);
         toggleRecord = reg("key.boatspeed.record", GLFW.GLFW_KEY_UNKNOWN);
         toggleFollow = reg("key.boatspeed.follow", GLFW.GLFW_KEY_UNKNOWN);
@@ -261,6 +263,18 @@ public class BoatSpeedMod implements ClientModInitializer {
         }
     }
 
+    /** Skrót klawiszowy: przełącza na następną zapisaną trasę (bez otwierania menu). */
+    private static void cycleConfig(MinecraftClient mc) {
+        if (configs.isEmpty()) {
+            msg(mc, "Brak zapisanych tras");
+            return;
+        }
+        selectConfig((activeCfg + 1) % configs.size());
+        if (activeCfg >= 0 && activeCfg < configs.size()) {
+            msg(mc, "Trasa: " + configs.get(activeCfg).name + " (" + (activeCfg + 1) + "/" + configs.size() + ")");
+        }
+    }
+
     public static void selectConfig(int i) {
         if (recording || i < 0 || i >= configs.size()) return;
         following = false;
@@ -410,7 +424,9 @@ public class BoatSpeedMod implements ClientModInitializer {
     // ---------- logika ----------
 
     private static void tick(MinecraftClient mc) {
-        while (openGui.wasPressed()) mc.setScreen(new BoatSpeedScreen());
+        while (openGui.wasPressed()) mc.setScreen(new ShootersScreen(0));
+        while (openCfgGui.wasPressed()) mc.setScreen(new ShootersScreen(3));
+        while (nextCfg.wasPressed()) cycleConfig(mc);
         while (toggleSpeed.wasPressed()) {
             speedEnabled = !speedEnabled;
             msg(mc, "Boat Speed: " + (speedEnabled ? "ON" : "OFF"));
