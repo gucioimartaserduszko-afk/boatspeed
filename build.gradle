@@ -15,9 +15,32 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 }
 
+// Układ plików: gdy pliki są wrzucone LUZEM do katalogu głównego repo (GitHub "Upload files" bez folderów),
+// bierzemy je stamtąd. W przeciwnym razie standardowo z src/main/java i src/main/resources.
+def flat = file('ShootersScreen.java').exists()
+
+if (flat) {
+    sourceSets {
+        main {
+            java {
+                srcDirs = ['.']
+                include '*.java'
+                exclude 'BoatSpeedScreen.java' // stare menu (jeśli zostało w repo), nieużywane
+            }
+            resources {
+                srcDirs = []
+            }
+        }
+    }
+}
+
 processResources {
     inputs.property "version", project.version
     filesMatching("fabric.mod.json") { expand "version": inputs.properties.version }
+    if (flat) {
+        from('fabric.mod.json')
+        from('en_us.json') { into 'assets/boatspeed/lang' }
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {
