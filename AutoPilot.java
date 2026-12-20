@@ -5,6 +5,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
@@ -38,7 +40,16 @@ public class AutoPilot {
 
     private static double heading = 0;
     private static double lastX, lastZ;
-    private static int stuck = 0, noRoad = 0, recover = 0, recoveries = 0, calm = 0;
+    private static int stuck = 0, noRoad = 0, recover = 0, recoveries = 0, calm = 0, logCool = 0;
+    private static double tgtSpeed = 0, angT = 0;
+
+    /** Wpis do zakładki Historia (nie częściej niż co sekundę), żeby było widać, dlaczego AUTO zwolniło. */
+    private static void note(String s) {
+        if (logCool == 0) {
+            BoatSpeedMod.log("AUTO: " + s);
+            logCool = 20;
+        }
+    }
 
     public static void toggle() {
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -58,6 +69,8 @@ public class AutoPilot {
         double hs = Math.hypot(v.x, v.z);
         heading = hs > 0.15 ? Math.atan2(v.z, v.x) : Math.toRadians(boat.getYaw()) + Math.PI / 2;
         curSpeed = hs;
+        tgtSpeed = hs;
+        angT = heading;
         lastX = boat.getX();
         lastZ = boat.getZ();
         stuck = 0;
@@ -83,18 +96,36 @@ public class AutoPilot {
 
     // ---------- czytanie świata (siatka) ----------
 
+    private static int gcx, gcz, gAge = 999, gLastY = Integer.MIN_VALUE;
+    private static double gby;
+
+    /** Siatka jest używana ponownie przez kilka ticków (mniej odczytów świata), przebudowa gdy łódka odjedzie. */
     private static void beginGrid(ClientWorld w, double bx, double by, double bz) {
-        world = w;
-        gx0 = (int) Math.floor(bx) - R;
-        gz0 = (int) Math.floor(bz) - R;
-        gy = (int) Math.floor(by + 0.1);
-        Arrays.fill(grid, (byte) 0);
+        int ix = (int) Math.floor(bx), iz = (int) Math.floor(bz);
+        int yy = (int) Math.floor(by + 0.1);
+        gby = by;
+        if (world != w || Math.abs(ix - gcx) > 8 || Math.abs(iz - gcz) > 8 || yy != gLastY || ++gAge > 40) {
+            world = w;
+            gcx = ix;
+            gcz = iz;
+            gx0 = ix - R;
+            gz0 = iz - R;
+            gy = yy;
+            gLastY = yy;
+            gAge = 0;
+            Arrays.fill(grid, (byte) 0);
+        }
     }
 
     private static boolean computeBlocked(int ix, int iz) {
         BlockPos p = new BlockPos(ix, gy, iz);
         BlockState st = world.getBlockState(p);
-        if (!st.getCollisionShape(world, p).isEmpty()) return true; // ściana na wysokości łódki
+        VoxelShape sh = st.getCollisionShape(world, p);
+        if (!sh.isEmpty()) {
+            // blok na wysokości łódki: ściana, chyba że to płyta/dywan, po którym jedziemy (górna krawędź nie wyżej niż łódka)
+            double top = gy + sh.getMax(Direction.Axis.Y);
+            return top > gby + 0.06;
+        }
         BlockPos f1 = new BlockPos(ix, gy - 1, iz);
         BlockState s1 = world.getBlockState(f1);
         if (!s1.getCollisionShape(world, f1).isEmpty() || !s1.getFluidState().isEmpty()) return false;
@@ -210,20 +241,27 @@ public class AutoPilot {
         }
         ClientWorld w = mc.world;
         if (w == null) return;
+        if (logCool > 0) logCool--;
         double bx = boat.getX(), by = boat.getY(), bz = boat.getZ();
         beginGrid(w, bx, by, bz);
 
         // wykrycie cofnięcia łódki przez serwer (rubber-band): zwolnij, zamiast pędzić dalej
         double progress = (bx - lastX) * Math.cos(heading) + (bz - lastZ) * Math.sin(heading);
-        if (progress < -0.8) curSpeed = Math.min(curSpeed, 0.3);
+        if (progress < -0.8) {
+            curSpeed = Math.min(curSpeed, 0.3);
+            tgtSpeed = Math.min(tgtSpeed, 0.3);
+            note("serwer cofnął łódkę");
+        }
 
         double m = wallMargin;
         plan(bx, by, bz, heading, m);
-        if (path.size() < 4) plan(bx, by, bz, heading, m * 0.6); // wąsko: poluzuj margines
+        if (path.size() < 4) plan(bx, by, bz, heading, m * 0.6);   // wąsko: poluzuj margines
+        if (path.size() < 4) plan(bx, by, bz, heading, m * 0.45);
         int n = path.size();
 
         double target = BoatSpeedMod.speed;
         double ang = heading;
+        double ahead = MAXR;
 
         if (recover > 0) {
             // odzyskiwanie: skręć w stronę najbardziej otwartej przestrzeni i jedź powoli
@@ -247,11 +285,12 @@ public class AutoPilot {
             target *= clamp(1.0 - curv / (Math.PI / 2) * cornerSlow, 0.3, 1.0);
 
             // hamowanie zależne od wolnej drogi przed łódką
-            double ahead = ray(bx, bz, heading, MAXR, m * 0.8);
+            ahead = ray(bx, bz, heading, MAXR, m * 0.8);
             target = Math.min(target, 0.07 * ahead + 0.25);
         } else {
             // prawie brak drogi: tryb odzyskiwania
             if (++noRoad > 3) {
+                note("brak drogi, odzyskuję");
                 recover = 25;
                 if (++recoveries > 6) {
                     stop(mc, "AUTO: nie znajduję drogi");
@@ -261,9 +300,13 @@ public class AutoPilot {
             target = 0.2;
         }
 
-        double maxTurn = Math.toRadians(maxTurnDeg);
-        heading += clamp(wrap(ang - heading), -maxTurn, maxTurn);
-        curSpeed = Math.max(0, curSpeed + clamp(target - curSpeed, -0.25, 0.08));
+        // wygładzanie: cel prędkości i kierunku nie skacze z ticka na tick (to dawało szarpanie)
+        tgtSpeed += (target - tgtSpeed) * (target < tgtSpeed ? 0.5 : 0.2);
+        angT += wrap(ang - angT) * 0.6;
+        double maxTurn = Math.toRadians(maxTurnDeg) * clamp(1.3 - curSpeed * 0.4, 0.5, 1.0);
+        heading += clamp(wrap(angT - heading), -maxTurn, maxTurn);
+        double brake = ahead < 4.0 ? 0.35 : 0.10;
+        curSpeed = Math.max(0, curSpeed + clamp(tgtSpeed - curSpeed, -brake, 0.07));
 
         double vx = Math.cos(heading) * curSpeed;
         double vz = Math.sin(heading) * curSpeed;
@@ -278,6 +321,7 @@ public class AutoPilot {
         if (curSpeed > 0.25 && moved < 0.05) {
             if (++stuck > 12) {
                 stuck = 0;
+                note("łódka stoi, odzyskuję");
                 recover = 25;
                 if (++recoveries > 6) {
                     stop(mc, "AUTO: łódka utknęła");

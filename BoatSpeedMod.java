@@ -62,7 +62,7 @@ public class BoatSpeedMod implements ClientModInitializer {
 
     // ----- wygląd menu (zakładka Motywy) -----
     public static int uiAccent = 3;          // 0 Turkus, 1 Fiolet, 2 Czerwień, 3 Niebieski, 4 Pomarańcz, 5 Różowy
-    public static double uiOpacity = 0.93;   // krycie panelu
+    public static double uiOpacity = 0.92;   // nieprzezroczystość panelu (1 = pełne krycie); w menu jako Przezroczystość
     public static boolean uiRounded = true;  // zaokrąglone rogi
     public static boolean uiLight = false;   // jasny motyw
     public static double uiScale = 1.15;     // wielkość menu
@@ -372,7 +372,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             AutoPilot.maxTurnDeg = Math.max(6, Math.min(30, num(p, "autoTurn", AutoPilot.maxTurnDeg)));
             AutoPilot.wallMargin = Math.max(0.5, Math.min(1.6, num(p, "autoMargin", AutoPilot.wallMargin)));
             uiAccent = (int) Math.max(0, Math.min(5, num(p, "uiAccent", uiAccent)));
-            uiOpacity = Math.max(0.5, Math.min(1.0, num(p, "uiOpacity", uiOpacity)));
+            uiOpacity = Math.max(0.2, Math.min(1.0, num(p, "uiOpacity", uiOpacity)));
             uiScale = Math.max(0.7, Math.min(1.6, num(p, "uiScale", uiScale)));
             uiRounded = Boolean.parseBoolean(p.getProperty("uiRounded", String.valueOf(uiRounded)));
             uiLight = Boolean.parseBoolean(p.getProperty("uiLight", String.valueOf(uiLight)));

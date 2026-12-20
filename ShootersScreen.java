@@ -92,22 +92,22 @@ public class ShootersScreen extends Screen {
             cBg = alpha(0x0B0B0B, op);
             cSide = alpha(0x080808, op);
             cLine = 0xFF1C1C1C; cBorder = 0xFF2A2A2A;
-            cCard = 0xFF141414; cCardH = 0xFF1B1B1B; cSel = 0xFF232323;
+            cCard = alpha(0x141414, op); cCardH = alpha(0x1B1B1B, op); cSel = alpha(0x232323, op);
             cText = 0xFFEDEDED; cDim = 0xFF8A8A8A; cHi = 0xFFFFFFFF;
-            cBtn = 0xFF222222; cTrack = 0xFF2A2A2A;
+            cBtn = alpha(0x222222, op); cTrack = 0xFF2A2A2A;
             cSwOff = 0xFF3A3A3A; cSwOffIn = 0xFF151515; cSwKnobOff = 0xFF7A7A7A;
-            cInput = 0xFF0A0A0A; cNavH = 0xFF121212; cFaint = 0xFF5A5A5A;
+            cInput = alpha(0x0A0A0A, op); cNavH = alpha(0x121212, op); cFaint = 0xFF6A6A6A;
             cBtnHi = 0xFFEDEDED; cOnBtnHi = 0xFF111111;
             cGreen = 0xFF4ADE80; cRed = 0xFFFF6B6B;
         } else {
             cBg = alpha(0xF6F7F9, op);
             cSide = alpha(0xECEEF2, op);
             cLine = 0xFFD9DCE3; cBorder = 0xFFCBD0D8;
-            cCard = 0xFFFFFFFF; cCardH = 0xFFF0F2F6; cSel = 0xFFE3E7EF;
+            cCard = alpha(0xFFFFFF, op); cCardH = alpha(0xF0F2F6, op); cSel = alpha(0xE3E7EF, op);
             cText = 0xFF1F2430; cDim = 0xFF6B7280; cHi = 0xFF0B0F1A;
-            cBtn = 0xFFE3E6EC; cTrack = 0xFFD3D8E0;
+            cBtn = alpha(0xE3E6EC, op); cTrack = 0xFFD3D8E0;
             cSwOff = 0xFFC5CAD3; cSwOffIn = 0xFFFFFFFF; cSwKnobOff = 0xFF9AA1AE;
-            cInput = 0xFFFFFFFF; cNavH = 0xFFE4E7EE; cFaint = 0xFF9AA1AE;
+            cInput = alpha(0xFFFFFF, op); cNavH = alpha(0xE4E7EE, op); cFaint = 0xFF8A919E;
             cBtnHi = 0xFF1F2430; cOnBtnHi = 0xFFFFFFFF;
             cGreen = 0xFF16A34A; cRed = 0xFFDC2626;
         }
@@ -404,8 +404,9 @@ public class ShootersScreen extends Screen {
         } else if (page == 4) {
             cardH = 34;
             cardGap = 4;
-            l.add(slider("Krycie panelu", () -> BoatSpeedMod.uiOpacity, v -> BoatSpeedMod.uiOpacity = v, 0.5, 1.0, 0.01,
-                    () -> String.format("%.0f%%", BoatSpeedMod.uiOpacity * 100)));
+            l.add(slider("Przezroczystość panelu", () -> 1.0 - BoatSpeedMod.uiOpacity,
+                    v -> BoatSpeedMod.uiOpacity = 1.0 - v, 0.0, 0.8, 0.01,
+                    () -> String.format("%.0f%%", (1.0 - BoatSpeedMod.uiOpacity) * 100)));
             l.add(stepper("Wielkość menu", () -> String.format("%.0f%%", BoatSpeedMod.uiScale * 100),
                     () -> BoatSpeedMod.uiScale = Math.max(70, Math.round(BoatSpeedMod.uiScale * 100) - 5) / 100.0,
                     () -> BoatSpeedMod.uiScale = Math.min(160, Math.round(BoatSpeedMod.uiScale * 100) + 5) / 100.0));
@@ -526,7 +527,8 @@ public class ShootersScreen extends Screen {
     public void render(DrawContext c, int mxRaw, int myRaw, float delta) {
         applyTheme();
         layout();
-        c.fillGradient(0, 0, width, height, 0x90000000, 0xB0000000);
+        double dim = BoatSpeedMod.uiOpacity; // im bardziej przezroczysty panel, tym mniej przyciemniamy tło
+        c.fillGradient(0, 0, width, height, ((int) (0x70 * dim)) << 24, ((int) (0x90 * dim)) << 24);
 
         float s = (float) sc();
         MatrixStack ms = c.getMatrices();
