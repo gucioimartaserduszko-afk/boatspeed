@@ -64,7 +64,6 @@ public class RaceBot {
     private static final List<BlockPos> path = new ArrayList<>();
     private static int pathIdx, repath, stuck, stuckStreak, arriveTicks, attempts, joinTicks, lobbyTicks;
     private static int notMounted, endTicks, guiTicks, guiCool, searchTicks, autoRestarts, restartCool, sockTick;
-    private static int joinRetryTicks, joinRetryCount;
     private static int lastSock = -1;
     private static boolean keysDown = false;
     private static Vec3d lastPos = Vec3d.ZERO, joinPos = Vec3d.ZERO, goalPos = Vec3d.ZERO;
@@ -281,18 +280,11 @@ public class RaceBot {
     }
 
     private static void doInteract(MinecraftClient mc) {
-        boolean ok = target != null && interact(mc, target);
+        boolean ok = interact(mc, target);
         attempts++;
         BoatSpeedMod.log("Bot: klik w Mikołaja" + (ok ? "" : " (bez reakcji)"));
-        if (target == null) {
-            state = State.SEARCH;
-            status = "szukam właściwego NPC";
-            return;
-        }
         joinPos = mc.player.getPos();
         joinTicks = 0;
-        joinRetryTicks = 0;
-        joinRetryCount = 0;
         state = State.JOINING;
         status = "wchodzę do wyścigu";
     }
@@ -300,33 +292,19 @@ public class RaceBot {
     private static void doJoining(MinecraftClient mc, boolean mounted) {
         joinTicks++;
         if (handleGui(mc)) return;
-        status = "kliknięto NPC — czekam na teleport / łódkę";
-        release(mc); // po interakcji nie chodź dalej; serwer może teleportować z opóźnieniem
+        status = "czekam na wejście do wyścigu";
         if (mounted) return;
-
-        // Teleport do poczekalni/spawnu to potwierdzenie, że klik zadziałał.
-        if (mc.player.getPos().distanceTo(joinPos) > 12.0) {
+        if (mc.player.getPos().distanceTo(joinPos) > 12) {
             state = State.LOBBY;
             lobbyTicks = 0;
-            BoatSpeedMod.log("Bot: teleport po kliknięciu NPC — czekam na start łódki");
+            BoatSpeedMod.log("Bot: jestem w poczekalni");
             return;
         }
-
-        // Nie wracaj od razu do SEARCH po 5 s: NPC/serwer potrafią odpowiedzieć z opóźnieniem.
-        // Ponawiaj standardowy prawy klik w NPC co ~4 s, stojąc w miejscu.
-        if (++joinRetryTicks >= 80 && joinRetryCount < 6) {
-            joinRetryTicks = 0;
-            joinRetryCount++;
-            Entity e = findNpc(mc);
-            if (e != null && mc.player.getEyePos().distanceTo(e.getBoundingBox().getCenter()) <= 3.2) {
-                lookAt(mc.player, e.getBoundingBox().getCenter());
-                boolean ok = interact(mc, e);
-                BoatSpeedMod.log("Bot: ponowny prawy klik NPC " + joinRetryCount + "/6" + (ok ? "" : " (brak potwierdzenia klienta)"));
+        if (joinTicks > 100) { // 5 s bez efektu - spróbuj jeszcze raz
+            if (attempts >= 4) {
+                BoatSpeedMod.log("Bot: Mikołaj nie reaguje, próbuję od nowa");
+                attempts = 0;
             }
-        }
-        if (joinTicks > 1200) { // minuta bez teleportu/wejścia — dopiero wtedy ponów cykl
-            BoatSpeedMod.log("Bot: brak reakcji serwera przez 60 s, ponawiam szukanie NPC");
-            attempts = 0;
             state = State.SEARCH;
         }
     }
@@ -421,7 +399,7 @@ public class RaceBot {
             Entity best = null;
             double bd = 16.0;
             for (Entity e : mc.world.getEntities()) {
-                if (e == mc.player || (e instanceof PlayerEntity && isRealPlayer(mc, e))) continue;
+                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) continue;
                 double d = e.getPos().squaredDistanceTo(np);
                 if (d < bd) {
                     bd = d;
@@ -469,23 +447,17 @@ public class RaceBot {
     public static void setNpc(MinecraftClient mc) {
         if (mc.player == null || mc.world == null) return;
         Entity e = mc.targetedEntity;
-        // Serwerowe NPC bywają ArmorStand/hologramem, a nie LivingEntity.
-        // Najpierw zapisuj dokładnie obiekt z celownika; odrzucaj tylko gracza.
-        if (e == mc.player || (e instanceof PlayerEntity && isRealPlayer(mc, e))) e = null;
-        if (e == null) {
-            Entity living = null, named = null, fallback = null;
-            double ld = 64.0, nd = 64.0, fd = 36.0;
+        if (e == null || e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) {
+            e = null;
+            double bd = 64.0;
             for (Entity c : mc.world.getEntities()) {
-                if (c == mc.player || (c instanceof PlayerEntity && isRealPlayer(mc, c))) continue;
+                if (c == mc.player || c instanceof ArmorStandEntity || !(c instanceof LivingEntity) || isRealPlayer(mc, c)) continue;
                 double d = c.squaredDistanceTo(mc.player);
-                if (d > 64.0) continue;
-                String name = norm(c.getName().getString());
-                if (c.getCustomName() != null) name += " " + norm(c.getCustomName().getString());
-                if (nameMatches(name) && d < nd) { named = c; nd = d; }
-                if (c instanceof LivingEntity && !(c instanceof ArmorStandEntity) && d < ld) { living = c; ld = d; }
-                if (d < fd) { fallback = c; fd = d; }
+                if (d < bd) {
+                    bd = d;
+                    e = c;
+                }
             }
-            e = named != null ? named : living != null ? living : fallback;
         }
         if (e == null) {
             BoatSpeedMod.msg(mc, "Nie widzę NPC w pobliżu - podejdź bliżej i patrz na niego");
@@ -523,17 +495,13 @@ public class RaceBot {
         return l;
     }
 
-    /** Wysyła vanilla prawy klik (MAIN_HAND) na entity, z fallbackiem kliknięcia w punkt hitboxa. */
     private static boolean interact(MinecraftClient mc, Entity e) {
-        if (mc.player == null || mc.interactionManager == null || e == null || e.isRemoved()) return false;
-        Vec3d hit = e.getBoundingBox().getCenter();
-        lookAt(mc.player, hit);
-        ActionResult r = mc.interactionManager.interactEntity(mc.player, e, Hand.MAIN_HAND);
-        if (!r.isAccepted()) {
-            EntityHitResult hr = new EntityHitResult(e, hit);
-            r = mc.interactionManager.interactEntityAtLocation(mc.player, e, hr, Hand.MAIN_HAND);
-        }
-        mc.player.swingHand(Hand.MAIN_HAND);
+        // Standardowa interakcja prawego przycisku. Celuj lekko poniżej środka (tors).
+        Vec3d hit = new Vec3d(e.getX(), e.getBoundingBox().getCenter().y - 0.28, e.getZ());
+        EntityHitResult hr = new EntityHitResult(e, hit);
+        ActionResult r = mc.interactionManager.interactEntityAtLocation(mc.player, e, hr, Hand.MAIN_HAND);
+        if (!r.isAccepted()) r = mc.interactionManager.interactEntity(mc.player, e, Hand.MAIN_HAND);
+        // Nie wywołujemy swingHand: nie odtwarzaj animacji uderzenia mieczem.
         return r.isAccepted();
     }
 

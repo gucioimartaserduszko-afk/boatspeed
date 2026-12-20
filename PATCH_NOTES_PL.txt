@@ -1,0 +1,11 @@
+BoatSpeed 1.2.0 patch - right-click interaction + forward-only recovery
+
+Zmiany:
+- Interakcja z NPC korzysta z interactEntityAtLocation/interactEntity (standardowy prawy klik).
+- Usunięto swingHand, aby nie pokazywać animacji uderzenia.
+- Cel klikniecia i lookAt przesunięty nieco w dół, z głowy w okolice torsu.
+- AutoPilot nie używa cofania przy braku drogi ani utknięciu.
+- Po wykryciu przeszkody wybiera otwarty kierunek i koryguje tor jadąc do przodu.
+- Zwiększono tolerancję kąta dla gazu, aby nie odcinał napędu przy próbie obrócenia się na trasę.
+
+Uwaga: kolizje i korekty serwera są zależne od mapy/serwera. Źródła nie zostały skompilowane ani przetestowane w grze.
