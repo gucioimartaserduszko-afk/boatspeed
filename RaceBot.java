@@ -280,9 +280,14 @@ public class RaceBot {
     }
 
     private static void doInteract(MinecraftClient mc) {
-        boolean ok = interact(mc, target);
+        boolean ok = target != null && interact(mc, target);
         attempts++;
         BoatSpeedMod.log("Bot: klik w Mikołaja" + (ok ? "" : " (bez reakcji)"));
+        if (target == null) {
+            state = State.SEARCH;
+            status = "szukam właściwego NPC";
+            return;
+        }
         joinPos = mc.player.getPos();
         joinTicks = 0;
         state = State.JOINING;
@@ -399,7 +404,7 @@ public class RaceBot {
             Entity best = null;
             double bd = 16.0;
             for (Entity e : mc.world.getEntities()) {
-                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) continue;
+                if (e == mc.player || (e instanceof PlayerEntity && isRealPlayer(mc, e))) continue;
                 double d = e.getPos().squaredDistanceTo(np);
                 if (d < bd) {
                     bd = d;
@@ -447,17 +452,23 @@ public class RaceBot {
     public static void setNpc(MinecraftClient mc) {
         if (mc.player == null || mc.world == null) return;
         Entity e = mc.targetedEntity;
-        if (e == null || e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) {
-            e = null;
-            double bd = 64.0;
+        // Serwerowe NPC bywają ArmorStand/hologramem, a nie LivingEntity.
+        // Najpierw zapisuj dokładnie obiekt z celownika; odrzucaj tylko gracza.
+        if (e == mc.player || (e instanceof PlayerEntity && isRealPlayer(mc, e))) e = null;
+        if (e == null) {
+            Entity living = null, named = null, fallback = null;
+            double ld = 64.0, nd = 64.0, fd = 36.0;
             for (Entity c : mc.world.getEntities()) {
-                if (c == mc.player || c instanceof ArmorStandEntity || !(c instanceof LivingEntity) || isRealPlayer(mc, c)) continue;
+                if (c == mc.player || (c instanceof PlayerEntity && isRealPlayer(mc, c))) continue;
                 double d = c.squaredDistanceTo(mc.player);
-                if (d < bd) {
-                    bd = d;
-                    e = c;
-                }
+                if (d > 64.0) continue;
+                String name = norm(c.getName().getString());
+                if (c.getCustomName() != null) name += " " + norm(c.getCustomName().getString());
+                if (nameMatches(name) && d < nd) { named = c; nd = d; }
+                if (c instanceof LivingEntity && !(c instanceof ArmorStandEntity) && d < ld) { living = c; ld = d; }
+                if (d < fd) { fallback = c; fd = d; }
             }
+            e = named != null ? named : living != null ? living : fallback;
         }
         if (e == null) {
             BoatSpeedMod.msg(mc, "Nie widzę NPC w pobliżu - podejdź bliżej i patrz na niego");

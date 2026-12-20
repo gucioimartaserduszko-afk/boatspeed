@@ -267,7 +267,7 @@ public class AutoPilot {
         double v = Math.hypot(vel.x, vel.z);
         curSpeed = v;
 
-        double m = wallMargin;
+        double m = clamp(wallMargin + v * 0.08, 0.90, 1.30); // większy margines przy szybkiej łódce
         plan(bx, by, bz, heading, m);
         if (path.size() < 4) plan(bx, by, bz, heading, m * 0.6);
         if (path.size() < 4) plan(bx, by, bz, heading, m * 0.45);
@@ -275,7 +275,7 @@ public class AutoPilot {
 
         double target = BoatSpeedMod.speed;      // tu: maksymalna prędkość, reszta to fizyka łódki
         double ang = heading;
-        double ahead = ray(bx, bz, heading, MAXR, m * 0.8);
+        double ahead = ray(bx, bz, heading, MAXR, m * 0.9);
 
         if (n >= 3) {
             noRoad = 0;
@@ -295,13 +295,11 @@ public class AutoPilot {
         } else {
             target = Math.min(target, 0.5);      // brak drogi: jedź prosto powoli, nie rzucaj się
             if (grace == 0 && ++noRoad > 40) {
-                note("brak drogi, cofam");
-                reverse = 25;
+                note("ciasny odcinek, szukam otwartego kierunku (bez cofania)");
+                ang = bestOpenDirection(bx, bz, m * 0.75);
+                target = Math.min(target, 0.22);
                 noRoad = 0;
-                if (++recoveries > 6) {
-                    stop(mc, "AUTO: nie znajduję drogi");
-                    return;
-                }
+                recoveries = Math.min(recoveries + 1, 6);
             }
         }
 
@@ -313,14 +311,8 @@ public class AutoPilot {
         }
 
         boolean fwd, back = false;
-        if (reverse > 0) {
-            reverse--;
-            ang = bestOpenDirection(bx, bz, m * 0.6);
-            fwd = false;
-            back = true;
-        } else {
-            fwd = true;
-        }
+        if (reverse > 0) reverse = 0; // recovery wyłącznie do przodu
+        fwd = true;
 
         // sterowanie klawiszami A/D z przewidywaniem (łódka na lodzie długo się kręci po puszczeniu klawisza)
         double want = Math.toDegrees(ang) - 90.0;
@@ -329,23 +321,18 @@ public class AutoPilot {
         lastYaw = yaw;
         float pred = err - rate * Math.abs(rate) / 2.0f;
         boolean left = pred < -steerDead, right = pred > steerDead;
-        if (reverse > 0 || back) { // przy cofaniu odwróć skręt
-            boolean l2 = left;
-            left = right;
-            right = l2;
-        }
+        // Nie używamy cofania: unikamy gwałtownych zmian kierunku i reverse.
         if (fwd) fwd = v < target && Math.abs(err) < 80f;
 
         // utknięcie: gaz wciśnięty, a łódka stoi
         if (!back && fwd && v < 0.03 && grace == 0 && launch == 0) {
             if (++stuck > 30) {
                 stuck = 0;
-                note("łódka stoi, cofam");
-                reverse = 25;
-                if (++recoveries > 6) {
-                    stop(mc, "AUTO: łódka utknęła");
-                    return;
-                }
+                note("łódka zwalnia przy przeszkodzie, korekta do przodu");
+                ang = bestOpenDirection(bx, bz, m * 0.7);
+                stuck = 0;
+                target = Math.min(target, 0.18);
+                recoveries = Math.min(recoveries + 1, 6);
             }
         } else {
             stuck = 0;
@@ -355,6 +342,15 @@ public class AutoPilot {
             }
         }
 
+        // Awaryjne odciążenie skrętu przy ścianie: kieruj ku większej wolnej przestrzeni,
+        // ale nie odwracaj ruchu. Powolne przejście ogranicza odbijanie na ciasnych zakrętach.
+        if (ahead < 2.8 && n < 4) {
+            ang = bestOpenDirection(bx, bz, m * 0.75);
+            float safeErr = MathHelper.wrapDegrees((float) (Math.toDegrees(ang) - 90.0 - yaw));
+            left = safeErr < -steerDead;
+            right = safeErr > steerDead;
+            fwd = v < Math.min(target, 0.16);
+        }
         apply(mc, fwd, back, left, right);
     }
 }
