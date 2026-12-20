@@ -40,6 +40,8 @@ processResources {
     if (flat) {
         from('fabric.mod.json')
         from('en_us.json') { into 'assets/boatspeed/lang' }
+        from('ui.json') { into 'assets/boatspeed/font' }
+        from('ui.ttf') { into 'assets/boatspeed/font' }
     }
 }
 

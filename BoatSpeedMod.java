@@ -58,7 +58,15 @@ public class BoatSpeedMod implements ClientModInitializer {
     public static final List<Cfg> configs = new ArrayList<>();
     public static int activeCfg = -1;          // która trasa jest wybrana (-1 = brak)
     public static boolean pendingRename = false; // po nagraniu: menu od razu pyta o nazwę
-    public static boolean showParticles = false;  // fioletowe cząsteczki wzdłuż trasy (zapasowy ślad)
+    public static boolean showParticles = false;
+
+    // ----- wygląd menu (zakładka Motywy) -----
+    public static int uiAccent = 3;          // 0 Turkus, 1 Fiolet, 2 Czerwień, 3 Niebieski, 4 Pomarańcz, 5 Różowy
+    public static double uiOpacity = 0.93;   // krycie panelu
+    public static boolean uiRounded = true;  // zaokrąglone rogi
+    public static boolean uiLight = false;   // jasny motyw
+    public static double uiScale = 1.15;     // wielkość menu
+    public static boolean uiFont = true;     // własna czcionka (Poppins)  // fioletowe cząsteczki wzdłuż trasy (zapasowy ślad)
     private static Path cfgFile;
     private static Path setFile;
     public static final List<String> history = new ArrayList<>(); // dziennik zdarzeń (zakładka Historia)
@@ -103,6 +111,11 @@ public class BoatSpeedMod implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(BoatSpeedMod::tick);
         HudRenderCallback.EVENT.register(BoatSpeedMod::renderHud);
         WorldRenderEvents.AFTER_ENTITIES.register(TrailRenderer::render);
+    }
+
+    /** Czy to klawisz otwierający menu (żeby tym samym klawiszem je zamykać). */
+    public static boolean isOpenGuiKey(int keyCode, int scanCode) {
+        return openGui != null && openGui.matchesKey(keyCode, scanCode);
     }
 
     /** Numer wersji moda (pokazywany w menu, żeby od razu widać, czy gra używa nowego jara). */
@@ -357,6 +370,13 @@ public class BoatSpeedMod implements ClientModInitializer {
             showTrail = Boolean.parseBoolean(p.getProperty("showTrail", String.valueOf(showTrail)));
             showParticles = Boolean.parseBoolean(p.getProperty("showParticles", String.valueOf(showParticles)));
             AutoPilot.maxTurnDeg = Math.max(6, Math.min(30, num(p, "autoTurn", AutoPilot.maxTurnDeg)));
+            AutoPilot.wallMargin = Math.max(0.5, Math.min(1.6, num(p, "autoMargin", AutoPilot.wallMargin)));
+            uiAccent = (int) Math.max(0, Math.min(5, num(p, "uiAccent", uiAccent)));
+            uiOpacity = Math.max(0.5, Math.min(1.0, num(p, "uiOpacity", uiOpacity)));
+            uiScale = Math.max(0.7, Math.min(1.6, num(p, "uiScale", uiScale)));
+            uiRounded = Boolean.parseBoolean(p.getProperty("uiRounded", String.valueOf(uiRounded)));
+            uiLight = Boolean.parseBoolean(p.getProperty("uiLight", String.valueOf(uiLight)));
+            uiFont = Boolean.parseBoolean(p.getProperty("uiFont", String.valueOf(uiFont)));
             AutoPilot.cornerSlow = Math.max(0, Math.min(1, num(p, "autoSlow", AutoPilot.cornerSlow)));
         } catch (Exception ignored) {
         }
@@ -372,6 +392,13 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("showTrail", String.valueOf(showTrail));
             p.setProperty("showParticles", String.valueOf(showParticles));
             p.setProperty("autoTurn", String.valueOf(AutoPilot.maxTurnDeg));
+            p.setProperty("autoMargin", String.valueOf(AutoPilot.wallMargin));
+            p.setProperty("uiAccent", String.valueOf(uiAccent));
+            p.setProperty("uiOpacity", String.valueOf(uiOpacity));
+            p.setProperty("uiScale", String.valueOf(uiScale));
+            p.setProperty("uiRounded", String.valueOf(uiRounded));
+            p.setProperty("uiLight", String.valueOf(uiLight));
+            p.setProperty("uiFont", String.valueOf(uiFont));
             p.setProperty("autoSlow", String.valueOf(AutoPilot.cornerSlow));
             try (OutputStream out = Files.newOutputStream(setFile)) { p.store(out, "shooters.mods boat"); }
         } catch (Exception ignored) {
