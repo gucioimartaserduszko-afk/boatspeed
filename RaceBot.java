@@ -1,0 +1,591 @@
+package pl.boatspeed;
+
+import net.minecraft.block.BlockState;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.entity.vehicle.AbstractBoatEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.screen.ScreenHandler;
+import net.minecraft.screen.slot.Slot;
+import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.PriorityQueue;
+
+/**
+ * Pełny automat wyścigów łodzi:
+ * szukaj Mikołaja -> idź do niego (A*) -> kliknij prawym -> poczekalnia -> wsiadasz do łódki (AUTO jedzie sam)
+ * -> koniec wyścigu (serwer wyrzuca do strefy) -> znowu do Mikołaja. Zlicza skarpety (item eventowy) i staje na limicie.
+ */
+public class RaceBot {
+    public enum State { OFF, SEARCH, WALK, JOINING, LOBBY, RACING, END }
+
+    public static boolean enabled = false;
+    public static State state = State.OFF;
+    public static String status = "wyłączony";
+    public static String npcName = "mikolaj";   // fragment nazwy NPC (bez polskich znaków, małe litery)
+    public static String sockKey = "skarpet";   // fragment nazwy itemu eventowego
+    public static int sockLimit = 500;
+    public static int sockCollected = 0;
+    public static int sockInEq = 0;
+    public static int racesDone = 0;
+    public static long bestRaceMs = 0;
+
+    private static final String[] GUI_KEYWORDS = {"wyscig", "lodk", "lodz", "dolacz", "graj"};
+    private static final int RADIUS = 60;
+
+    private static Entity target;
+    private static final List<BlockPos> path = new ArrayList<>();
+    private static int pathIdx, repath, stuck, stuckStreak, arriveTicks, attempts, joinTicks, lobbyTicks;
+    private static int notMounted, endTicks, guiTicks, guiCool, searchTicks, autoRestarts, restartCool, sockTick;
+    private static int lastSock = -1;
+    private static boolean keysDown = false;
+    private static Vec3d lastPos = Vec3d.ZERO, joinPos = Vec3d.ZERO, goalPos = Vec3d.ZERO;
+
+    // ---------- sterowanie ----------
+
+    public static void toggle() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (enabled) {
+            disable(mc, "Farma wyścigów wyłączona");
+            return;
+        }
+        if (sockCollected >= sockLimit) {
+            BoatSpeedMod.msg(mc, "Limit skarpet osiągnięty (" + sockCollected + "/" + sockLimit + ") - zresetuj licznik w menu");
+            return;
+        }
+        enabled = true;
+        resetWalk();
+        state = State.SEARCH;
+        status = "szukam Mikołaja";
+        BoatSpeedMod.msg(mc, "Farma wyścigów włączona");
+    }
+
+    private static void disable(MinecraftClient mc, String message) {
+        enabled = false;
+        state = State.OFF;
+        status = "wyłączony";
+        release(mc);
+        path.clear();
+        if (message != null) BoatSpeedMod.msg(mc, message);
+    }
+
+    public static void onDisconnect() {
+        if (enabled) {
+            state = State.SEARCH;
+            resetWalk();
+        }
+    }
+
+    public static void resetCounters() {
+        sockCollected = 0;
+        racesDone = 0;
+        BoatSpeedMod.saveSettings();
+    }
+
+    private static void resetWalk() {
+        path.clear();
+        pathIdx = 0;
+        repath = 0;
+        stuck = 0;
+        stuckStreak = 0;
+        arriveTicks = 0;
+        attempts = 0;
+        searchTicks = 0;
+        target = null;
+    }
+
+    // ---------- klawisze ----------
+
+    private static void keys(MinecraftClient mc, boolean fwd, boolean jump, boolean sprint) {
+        mc.options.forwardKey.setPressed(fwd);
+        mc.options.jumpKey.setPressed(jump);
+        mc.options.sprintKey.setPressed(sprint);
+        keysDown = true;
+    }
+
+    private static void release(MinecraftClient mc) {
+        if (!keysDown) return;
+        mc.options.forwardKey.setPressed(false);
+        mc.options.jumpKey.setPressed(false);
+        mc.options.sprintKey.setPressed(false);
+        keysDown = false;
+    }
+
+    // ---------- tick ----------
+
+    public static void tick(MinecraftClient mc) {
+        if (mc.player == null || mc.world == null) return;
+        updateSocks(mc);
+        RaceHud.tick(mc);
+        if (!enabled) return;
+
+        boolean mounted = mc.player.getVehicle() instanceof AbstractBoatEntity;
+        if (mounted && state != State.RACING) enterRacing(mc);
+
+        switch (state) {
+            case SEARCH -> doSearch(mc);
+            case WALK -> doWalk(mc);
+            case JOINING -> doJoining(mc, mounted);
+            case LOBBY -> doLobby(mc);
+            case RACING -> doRacing(mc, mounted);
+            case END -> doEnd(mc);
+            default -> {
+            }
+        }
+    }
+
+    // ---------- skarpety ----------
+
+    static String norm(String s) {
+        if (s == null) return "";
+        String t = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        t = t.replace('ł', 'l').replace('Ł', 'L');
+        return t.toLowerCase(Locale.ROOT);
+    }
+
+    private static void updateSocks(MinecraftClient mc) {
+        if ((sockTick++ % 10) != 0) return;
+        int c = 0;
+        PlayerInventory inv = mc.player.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            ItemStack s = inv.getStack(i);
+            if (!s.isEmpty() && norm(s.getName().getString()).contains(sockKey)) c += s.getCount();
+        }
+        if (lastSock >= 0 && c > lastSock) {
+            sockCollected += c - lastSock;
+            BoatSpeedMod.saveSettings();
+        }
+        lastSock = c;
+        sockInEq = c;
+    }
+
+    // ---------- stany ----------
+
+    private static void doSearch(MinecraftClient mc) {
+        if (handleGui(mc)) return;
+        release(mc);
+        target = findNpc(mc);
+        if (target == null) {
+            status = "szukam Mikołaja";
+            if (++searchTicks % 200 == 1) BoatSpeedMod.log("Bot: nie widzę Mikołaja w pobliżu");
+            return;
+        }
+        searchTicks = 0;
+        path.clear();
+        pathIdx = 0;
+        repath = 0;
+        stuck = 0;
+        state = State.WALK;
+    }
+
+    private static void doWalk(MinecraftClient mc) {
+        if (handleGui(mc)) {
+            release(mc);
+            return;
+        }
+        ClientPlayerEntity p = mc.player;
+        if (target == null || target.isRemoved()) {
+            state = State.SEARCH;
+            return;
+        }
+        Vec3d center = target.getBoundingBox().getCenter();
+        double dist = p.getEyePos().distanceTo(center);
+        status = String.format("idę do Mikołaja (%.0f bl.)", dist);
+
+        if (dist <= 2.6) {
+            release(mc);
+            lookAt(p, center);
+            if (++arriveTicks >= 3) {
+                arriveTicks = 0;
+                doInteract(mc);
+            }
+            return;
+        }
+        arriveTicks = 0;
+
+        Vec3d pos = p.getPos();
+        double moved = Math.hypot(pos.x - lastPos.x, pos.z - lastPos.z);
+        lastPos = pos;
+        if (moved < 0.02) stuck++;
+        else stuck = 0;
+
+        boolean needPath = path.isEmpty() || pathIdx >= path.size() || --repath <= 0
+                || target.getPos().squaredDistanceTo(goalPos) > 6.0;
+        if (stuck > 25) {
+            stuck = 0;
+            needPath = true;
+            if (++stuckStreak > 4) {
+                BoatSpeedMod.log("Bot: utknąłem w drodze, szukam od nowa");
+                stuckStreak = 0;
+                release(mc);
+                state = State.SEARCH;
+                return;
+            }
+        }
+        if (needPath) {
+            buildPath(mc);
+            repath = 60;
+        }
+        followPath(mc);
+    }
+
+    private static void doInteract(MinecraftClient mc) {
+        boolean ok = interact(mc, target);
+        attempts++;
+        BoatSpeedMod.log("Bot: klik w Mikołaja" + (ok ? "" : " (bez reakcji)"));
+        joinPos = mc.player.getPos();
+        joinTicks = 0;
+        state = State.JOINING;
+        status = "wchodzę do wyścigu";
+    }
+
+    private static void doJoining(MinecraftClient mc, boolean mounted) {
+        joinTicks++;
+        if (handleGui(mc)) return;
+        status = "czekam na wejście do wyścigu";
+        if (mounted) return;
+        if (mc.player.getPos().distanceTo(joinPos) > 12) {
+            state = State.LOBBY;
+            lobbyTicks = 0;
+            BoatSpeedMod.log("Bot: jestem w poczekalni");
+            return;
+        }
+        if (joinTicks > 100) { // 5 s bez efektu - spróbuj jeszcze raz
+            if (attempts >= 4) {
+                BoatSpeedMod.log("Bot: Mikołaj nie reaguje, próbuję od nowa");
+                attempts = 0;
+            }
+            state = State.SEARCH;
+        }
+    }
+
+    private static void doLobby(MinecraftClient mc) {
+        lobbyTicks++;
+        status = "poczekalnia (" + (lobbyTicks / 20) + " s)";
+        release(mc);
+        if (handleGui(mc)) return;
+        // wróciliśmy w okolice Mikołaja (np. wyścig zakończył się bez nas)
+        if (lobbyTicks > 100 && lobbyTicks % 20 == 0 && mc.player.getPos().distanceTo(joinPos) < 20) {
+            BoatSpeedMod.log("Bot: wróciłem do strefy");
+            state = State.SEARCH;
+            return;
+        }
+        if (lobbyTicks > 6000) state = State.SEARCH; // 5 minut bez startu
+    }
+
+    private static void enterRacing(MinecraftClient mc) {
+        state = State.RACING;
+        notMounted = 0;
+        autoRestarts = 0;
+        restartCool = 0;
+        release(mc);
+        path.clear();
+        BoatSpeedMod.following = false;
+        AutoPilot.begin(mc, false);
+        AutoPilot.grace = 600; // odliczanie / start: nie panikuj, że łódka stoi
+        RaceHud.startRace(mc);
+        BoatSpeedMod.log("Bot: wyścig rozpoczęty");
+    }
+
+    private static void doRacing(MinecraftClient mc, boolean mounted) {
+        if (mounted) {
+            notMounted = 0;
+            status = "wyścig";
+            if (restartCool > 0) restartCool--;
+            if (!AutoPilot.active && restartCool == 0) {
+                if (++autoRestarts <= 40) {
+                    AutoPilot.begin(mc, false);
+                    AutoPilot.grace = 100;
+                    BoatSpeedMod.log("Bot: AUTO wznowione");
+                }
+                restartCool = 40;
+            }
+        } else if (++notMounted > 60) {
+            endRace(mc);
+        }
+    }
+
+    private static void endRace(MinecraftClient mc) {
+        AutoPilot.stop(mc, null);
+        RaceHud.endRace();
+        racesDone++;
+        BoatSpeedMod.saveSettings();
+        BoatSpeedMod.log("Bot: wyścig zakończony (#" + racesDone + ")");
+        state = State.END;
+        endTicks = 0;
+        status = "wyścig zakończony";
+    }
+
+    private static void doEnd(MinecraftClient mc) {
+        if (++endTicks <= 60) return;
+        if (sockCollected >= sockLimit) {
+            disable(mc, "Limit skarpet osiągnięty - bot wyłączony");
+            return;
+        }
+        resetWalk();
+        state = State.SEARCH;
+    }
+
+    // ---------- NPC ----------
+
+    private static Entity findNpc(MinecraftClient mc) {
+        Entity best = null, armor = null;
+        double bd = Double.MAX_VALUE, ad = Double.MAX_VALUE;
+        for (Entity e : mc.world.getEntities()) {
+            if (e == mc.player) continue;
+            String n = norm(e.getName().getString());
+            if (e.getCustomName() != null) n += " " + norm(e.getCustomName().getString());
+            if (!n.contains(npcName)) continue;
+            double d = e.squaredDistanceTo(mc.player);
+            if (e instanceof ArmorStandEntity) {
+                if (d < ad) {
+                    ad = d;
+                    armor = e;
+                }
+            } else if (d < bd) {
+                bd = d;
+                best = e;
+            }
+        }
+        if (best != null) return best;
+        if (armor != null) { // nazwa wisi na hologramie: szukamy prawdziwego NPC obok
+            Entity near = null;
+            double nd = 9.0;
+            for (Entity e : mc.world.getEntities()) {
+                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity)) continue;
+                double d = e.squaredDistanceTo(armor);
+                if (d < nd) {
+                    nd = d;
+                    near = e;
+                }
+            }
+            return near != null ? near : armor;
+        }
+        return null;
+    }
+
+    private static boolean interact(MinecraftClient mc, Entity e) {
+        Vec3d hit = e.getBoundingBox().getCenter();
+        EntityHitResult hr = new EntityHitResult(e, hit);
+        ActionResult r = mc.interactionManager.interactEntityAtLocation(mc.player, e, hr, Hand.MAIN_HAND);
+        if (!r.isAccepted()) r = mc.interactionManager.interactEntity(mc.player, e, Hand.MAIN_HAND);
+        mc.player.swingHand(Hand.MAIN_HAND);
+        return r.isAccepted();
+    }
+
+    /** Menu po kliknięciu w Mikołaja: klika pozycję pasującą do słów kluczowych (wyścig, łódki, dołącz...). */
+    private static boolean handleGui(MinecraftClient mc) {
+        ClientPlayerEntity p = mc.player;
+        if (mc.currentScreen == null || p.currentScreenHandler == p.playerScreenHandler) {
+            guiTicks = 0;
+            return false;
+        }
+        ScreenHandler h = p.currentScreenHandler;
+        guiTicks++;
+        if (guiTicks < 8) return true;
+        if (guiCool > 0) {
+            guiCool--;
+            return true;
+        }
+        for (Slot s : h.slots) {
+            ItemStack st = s.getStack();
+            if (st.isEmpty()) continue;
+            String n = norm(st.getName().getString());
+            for (String k : GUI_KEYWORDS) {
+                if (n.contains(k)) {
+                    mc.interactionManager.clickSlot(h.syncId, s.id, 0, SlotActionType.PICKUP, p);
+                    BoatSpeedMod.log("Bot: kliknięto w menu \"" + st.getName().getString() + "\"");
+                    guiCool = 40;
+                    return true;
+                }
+            }
+        }
+        if (guiTicks > 120) {
+            p.closeHandledScreen();
+            BoatSpeedMod.log("Bot: menu bez pasującej pozycji - zamykam");
+            guiTicks = 0;
+        }
+        return true;
+    }
+
+    // ---------- chodzenie (A*) ----------
+
+    private static void lookAt(ClientPlayerEntity p, Vec3d c) {
+        Vec3d e = p.getEyePos();
+        double dx = c.x - e.x, dy = c.y - e.y, dz = c.z - e.z;
+        double h = Math.hypot(dx, dz);
+        p.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));
+        p.setPitch((float) -Math.toDegrees(Math.atan2(dy, h)));
+    }
+
+    private static boolean passable(ClientWorld w, int x, int y, int z) {
+        BlockPos p = new BlockPos(x, y, z);
+        BlockState st = w.getBlockState(p);
+        return st.getCollisionShape(w, p).isEmpty() && st.getFluidState().isEmpty();
+    }
+
+    private static boolean solidFloor(ClientWorld w, int x, int y, int z) {
+        BlockPos p = new BlockPos(x, y, z);
+        return !w.getBlockState(p).getCollisionShape(w, p).isEmpty();
+    }
+
+    private static boolean standable(ClientWorld w, int x, int y, int z) {
+        return passable(w, x, y, z) && passable(w, x, y + 1, z) && solidFloor(w, x, y - 1, z);
+    }
+
+    private static final class Node {
+        final int x, y, z;
+        double g, f;
+        Node parent;
+        boolean closed;
+
+        Node(int x, int y, int z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+    }
+
+    private static double h(Node n, Vec3d goal) {
+        return Math.hypot(n.x + 0.5 - goal.x, n.z + 0.5 - goal.z) + 0.3 * Math.abs(n.y - goal.y);
+    }
+
+    /** Wysokość, na którą można wejść z węzła cur na (nx,nz): ten sam poziom, skok o 1 w górę lub zejście do 3 w dół. */
+    private static int stepY(ClientWorld w, Node cur, int nx, int nz) {
+        if (standable(w, nx, cur.y, nz)) return cur.y;
+        if (passable(w, cur.x, cur.y + 2, cur.z) && standable(w, nx, cur.y + 1, nz)) return cur.y + 1;
+        if (!passable(w, nx, cur.y + 1, nz)) return Integer.MIN_VALUE;
+        for (int d = 1; d <= 3; d++) {
+            int yy = cur.y - d;
+            if (!passable(w, nx, yy + 1, nz)) break;
+            if (standable(w, nx, yy, nz)) return yy;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private static List<BlockPos> findPath(ClientWorld w, BlockPos s, Vec3d goal) {
+        Map<Long, Node> all = new HashMap<>();
+        PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingDouble((Node n) -> n.f));
+        Node sn = new Node(s.getX(), s.getY(), s.getZ());
+        sn.f = h(sn, goal);
+        all.put(BlockPos.asLong(sn.x, sn.y, sn.z), sn);
+        open.add(sn);
+        Node best = sn;
+        double bestH = sn.f;
+        int exp = 0;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        while (!open.isEmpty() && exp < 9000) {
+            Node cur = open.poll();
+            if (cur.closed) continue;
+            cur.closed = true;
+            exp++;
+            double hc = h(cur, goal);
+            if (hc < bestH) {
+                bestH = hc;
+                best = cur;
+            }
+            if (Math.hypot(cur.x + 0.5 - goal.x, cur.z + 0.5 - goal.z) <= 2.0 && Math.abs(cur.y - goal.y) <= 2.5) {
+                best = cur;
+                break;
+            }
+            for (int[] d : dirs) {
+                int nx = cur.x + d[0], nz = cur.z + d[1];
+                if (Math.abs(nx - s.getX()) > RADIUS || Math.abs(nz - s.getZ()) > RADIUS) continue;
+                if (d[0] != 0 && d[1] != 0) { // ścięcie rogu tylko gdy oba sąsiednie pola są wolne
+                    if (!passable(w, cur.x + d[0], cur.y, cur.z) || !passable(w, cur.x + d[0], cur.y + 1, cur.z)
+                            || !passable(w, cur.x, cur.y, cur.z + d[1]) || !passable(w, cur.x, cur.y + 1, cur.z + d[1])) {
+                        continue;
+                    }
+                }
+                int ny = stepY(w, cur, nx, nz);
+                if (ny == Integer.MIN_VALUE) continue;
+                double cost = (d[0] != 0 && d[1] != 0 ? 1.414 : 1.0) + (ny > cur.y ? 0.6 : 0.0) + (ny < cur.y ? 0.2 * (cur.y - ny) : 0.0);
+                long key = BlockPos.asLong(nx, ny, nz);
+                Node nn = all.get(key);
+                double ng = cur.g + cost;
+                if (nn == null) {
+                    nn = new Node(nx, ny, nz);
+                    all.put(key, nn);
+                } else if (nn.closed || ng >= nn.g) {
+                    continue;
+                }
+                nn.g = ng;
+                nn.f = ng + h(nn, goal);
+                nn.parent = cur;
+                open.add(nn);
+            }
+        }
+        LinkedList<BlockPos> out = new LinkedList<>();
+        for (Node n = best; n != null && n.parent != null; n = n.parent) out.addFirst(new BlockPos(n.x, n.y, n.z));
+        return out;
+    }
+
+    private static void buildPath(MinecraftClient mc) {
+        ClientWorld w = mc.world;
+        ClientPlayerEntity p = mc.player;
+        BlockPos start = p.getBlockPos();
+        for (int dy : new int[]{0, -1, 1, -2}) {
+            if (standable(w, start.getX(), start.getY() + dy, start.getZ())) {
+                start = new BlockPos(start.getX(), start.getY() + dy, start.getZ());
+                break;
+            }
+        }
+        goalPos = target.getPos();
+        List<BlockPos> found = findPath(w, start, goalPos);
+        path.clear();
+        path.addAll(found);
+        pathIdx = 0;
+    }
+
+    private static void followPath(MinecraftClient mc) {
+        ClientPlayerEntity p = mc.player;
+        double tx, tz, ty;
+        if (!path.isEmpty() && pathIdx < path.size()) {
+            // wyprzedzanie: jeśli następny węzeł jest bliżej, przeskocz obecny
+            while (pathIdx + 1 < path.size()) {
+                BlockPos a = path.get(pathIdx), b = path.get(pathIdx + 1);
+                double da = Math.hypot(a.getX() + 0.5 - p.getX(), a.getZ() + 0.5 - p.getZ());
+                double db = Math.hypot(b.getX() + 0.5 - p.getX(), b.getZ() + 0.5 - p.getZ());
+                if (db < da && Math.abs(b.getY() - p.getY()) < 1.5) pathIdx++;
+                else break;
+            }
+            BlockPos t = path.get(pathIdx);
+            tx = t.getX() + 0.5;
+            tz = t.getZ() + 0.5;
+            ty = t.getY();
+            if (Math.hypot(tx - p.getX(), tz - p.getZ()) < 0.4 && Math.abs(p.getY() - ty) < 1.5) pathIdx++;
+        } else {
+            tx = target.getX();
+            tz = target.getZ();
+            ty = target.getY();
+        }
+        double dx = tx - p.getX(), dz = tz - p.getZ();
+        float want = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float cur = p.getYaw();
+        float diff = MathHelper.wrapDegrees(want - cur);
+        p.setYaw(cur + MathHelper.clamp(diff, -35f, 35f));
+        p.setPitch(MathHelper.clamp(p.getPitch() * 0.8f, -30f, 30f));
+        boolean facing = Math.abs(diff) < 60f;
+        boolean jump = p.isOnGround() && (ty > p.getY() + 0.6 || p.horizontalCollision);
+        keys(mc, facing, jump, facing && Math.hypot(dx, dz) > 3.0);
+    }
+}

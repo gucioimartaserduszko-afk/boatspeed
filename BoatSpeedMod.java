@@ -87,7 +87,7 @@ public class BoatSpeedMod implements ClientModInitializer {
     private static int lostTicks = 0;
     private static AbstractBoatEntity lastBoat = null;
 
-    private static KeyBinding openGui, openCfgGui, nextCfg, toggleSpeed, toggleRecord, toggleFollow, toggleAuto;
+    private static KeyBinding openGui, openCfgGui, nextCfg, toggleSpeed, toggleRecord, toggleFollow, toggleAuto, toggleBot;
 
     @Override
     public void onInitializeClient() {
@@ -98,6 +98,7 @@ public class BoatSpeedMod implements ClientModInitializer {
         toggleRecord = reg("key.boatspeed.record", GLFW.GLFW_KEY_UNKNOWN);
         toggleFollow = reg("key.boatspeed.follow", GLFW.GLFW_KEY_UNKNOWN);
         toggleAuto = reg("key.boatspeed.auto", GLFW.GLFW_KEY_UNKNOWN);
+        toggleBot = reg("key.boatspeed.bot", GLFW.GLFW_KEY_UNKNOWN);
         cfgFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-configs.dat");
         setFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-settings.properties");
         loadSettings();
@@ -377,6 +378,12 @@ public class BoatSpeedMod implements ClientModInitializer {
             uiRounded = Boolean.parseBoolean(p.getProperty("uiRounded", String.valueOf(uiRounded)));
             uiLight = Boolean.parseBoolean(p.getProperty("uiLight", String.valueOf(uiLight)));
             uiFont = Boolean.parseBoolean(p.getProperty("uiFont", String.valueOf(uiFont)));
+            RaceBot.sockLimit = (int) Math.max(10, Math.min(100000, num(p, "sockLimit", RaceBot.sockLimit)));
+            RaceBot.sockCollected = (int) Math.max(0, num(p, "sockCollected", RaceBot.sockCollected));
+            RaceBot.racesDone = (int) Math.max(0, num(p, "racesDone", RaceBot.racesDone));
+            RaceBot.bestRaceMs = (long) Math.max(0, num(p, "bestRaceMs", RaceBot.bestRaceMs));
+            RaceBot.npcName = p.getProperty("npcName", RaceBot.npcName).trim().toLowerCase();
+            RaceBot.sockKey = p.getProperty("sockKey", RaceBot.sockKey).trim().toLowerCase();
             AutoPilot.cornerSlow = Math.max(0, Math.min(1, num(p, "autoSlow", AutoPilot.cornerSlow)));
         } catch (Exception ignored) {
         }
@@ -399,6 +406,12 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("uiRounded", String.valueOf(uiRounded));
             p.setProperty("uiLight", String.valueOf(uiLight));
             p.setProperty("uiFont", String.valueOf(uiFont));
+            p.setProperty("sockLimit", String.valueOf(RaceBot.sockLimit));
+            p.setProperty("sockCollected", String.valueOf(RaceBot.sockCollected));
+            p.setProperty("racesDone", String.valueOf(RaceBot.racesDone));
+            p.setProperty("bestRaceMs", String.valueOf(RaceBot.bestRaceMs));
+            p.setProperty("npcName", RaceBot.npcName);
+            p.setProperty("sockKey", RaceBot.sockKey);
             p.setProperty("autoSlow", String.valueOf(AutoPilot.cornerSlow));
             try (OutputStream out = Files.newOutputStream(setFile)) { p.store(out, "shooters.mods boat"); }
         } catch (Exception ignored) {
@@ -415,6 +428,7 @@ public class BoatSpeedMod implements ClientModInitializer {
     // ---------- HUD: licznik nad hotbarem ----------
 
     private static void renderHud(DrawContext ctx, RenderTickCounter tc) {
+        RaceHud.render(ctx, MinecraftClient.getInstance());
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.options.hudHidden) return;
 
@@ -461,14 +475,17 @@ public class BoatSpeedMod implements ClientModInitializer {
         while (toggleRecord.wasPressed()) toggleRecord();
         while (toggleFollow.wasPressed()) toggleFollow();
         while (toggleAuto.wasPressed()) AutoPilot.toggle();
+        while (toggleBot.wasPressed()) RaceBot.toggle();
 
         if (mc.player == null) {
             if (recording) stopRecording(mc);
             following = false;
             AutoPilot.active = false;
+            RaceBot.onDisconnect();
             return;
         }
         if (showTrail && showParticles && mc.world != null && (tickCounter++ & 1) == 0) spawnTrailParticles(mc);
+        RaceBot.tick(mc);
         AbstractBoatEntity boat = currentBoat(mc);
 
         if (boat != lastBoat) {

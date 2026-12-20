@@ -24,8 +24,9 @@ public class ShootersScreen extends Screen {
 
     private static final int SW = 100, HH = 38, LW = 146, ROW = 28;
     private static final String[] NAV = {"Przedmioty", "Ustawienia", "Historia", "Configi", "Motywy"};
-    private static final String[] FEAT = {"AUTO", "Boat Speed", "Noclip", "Trail", "Follow", "Nagrywanie"};
+    private static final String[] FEAT = {"Wyścig", "AUTO", "Boat Speed", "Noclip", "Trail", "Follow", "Nagrywanie"};
     private static final String[] DESC = {
+            "Sam idzie do Mikołaja, wchodzi do wyścigu, jedzie 3 okrążenia i tak w kółko.",
             "Czyta ściany przed łódką i sam jedzie środkiem drogi.",
             "Stała prędkość po przytrzymaniu W.",
             "Łódka przelatuje przez ściany.",
@@ -358,6 +359,19 @@ public class ShootersScreen extends Screen {
         if (page == 0) {
             switch (feat) {
                 case 0 -> {
+                    l.add(toggle("Farma wyścigów", () -> RaceBot.enabled ? RaceBot.status : "full auto",
+                            () -> RaceBot.enabled, v -> { if (v != RaceBot.enabled) RaceBot.toggle(); }));
+                    l.add(stepper("Limit skarpet", () -> String.valueOf(RaceBot.sockLimit),
+                            () -> RaceBot.sockLimit = Math.max(50, RaceBot.sockLimit - 50),
+                            () -> RaceBot.sockLimit = Math.min(5000, RaceBot.sockLimit + 50)));
+                    l.add(info("Skarpety", () -> RaceBot.sockCollected + " / " + RaceBot.sockLimit
+                            + "   (w EQ " + RaceBot.sockInEq + ")"));
+                    l.add(info("Wyścigi", () -> RaceBot.racesDone + "   rekord "
+                            + (RaceBot.bestRaceMs > 0 ? RaceHud.fmt(RaceBot.bestRaceMs) : "—")));
+                    l.add(toggle("Reset licznika", () -> "zeruje skarpety i wyścigi", () -> false,
+                            v -> RaceBot.resetCounters()));
+                }
+                case 1 -> {
                     l.add(toggle("Włączony", () -> AutoPilot.active ? "jedzie sam" : "S = hamulec",
                             () -> AutoPilot.active, v -> { if (v != AutoPilot.active) AutoPilot.toggle(); }));
                     l.add(speedSlider());
@@ -368,19 +382,19 @@ public class ShootersScreen extends Screen {
                     l.add(slider("Odstęp od ściany", () -> AutoPilot.wallMargin, v -> AutoPilot.wallMargin = v,
                             0.5, 1.6, 0.05, () -> String.format("%.2f bl.", AutoPilot.wallMargin)));
                 }
-                case 1 -> {
+                case 2 -> {
                     l.add(toggle("Włączony", () -> "przytrzymaj W", () -> BoatSpeedMod.speedEnabled,
                             v -> BoatSpeedMod.speedEnabled = v));
                     l.add(speedSlider());
                 }
-                case 2 -> l.add(toggle("Włączony", () -> "przez ściany", () -> BoatSpeedMod.ghostWalls,
+                case 3 -> l.add(toggle("Włączony", () -> "przez ściany", () -> BoatSpeedMod.ghostWalls,
                         v -> BoatSpeedMod.ghostWalls = v));
-                case 3 -> {
+                case 4 -> {
                     l.add(trailToggle());
                     l.add(toggle("Cząsteczki", () -> "zapasowy ślad", () -> BoatSpeedMod.showParticles,
                             v -> BoatSpeedMod.showParticles = v));
                 }
-                case 4 -> {
+                case 5 -> {
                     l.add(toggle("Włączony", ShootersScreen::activeName, () -> BoatSpeedMod.following,
                             v -> { if (v != BoatSpeedMod.following) BoatSpeedMod.toggleFollow(); }));
                     l.add(lapsStepper());
@@ -474,10 +488,10 @@ public class ShootersScreen extends Screen {
         if (!in(mx, my, k.x, k.y, k.w, k.h)) return false;
         switch (k.kind) {
             case 0 -> {
-                boolean wasAuto = AutoPilot.active, wasFollow = BoatSpeedMod.following, wasRec = BoatSpeedMod.recording;
+                boolean wasAuto = AutoPilot.active, wasFollow = BoatSpeedMod.following, wasRec = BoatSpeedMod.recording, wasBot = RaceBot.enabled;
                 k.setB.accept(!k.getB.getAsBoolean());
                 if ((AutoPilot.active && !wasAuto) || (BoatSpeedMod.following && !wasFollow)
-                        || (BoatSpeedMod.recording && !wasRec)) close(); // od razu jedziemy
+                        || (BoatSpeedMod.recording && !wasRec) || (RaceBot.enabled && !wasBot)) close(); // od razu jedziemy
             }
             case 1 -> {
                 dragCard = k;
@@ -505,10 +519,11 @@ public class ShootersScreen extends Screen {
     // ---------- status ----------
 
     private boolean running() {
-        return AutoPilot.active || BoatSpeedMod.following || BoatSpeedMod.recording;
+        return AutoPilot.active || BoatSpeedMod.following || BoatSpeedMod.recording || RaceBot.enabled;
     }
 
     private String statusLine() {
+        if (RaceBot.enabled) return "Bot: " + RaceBot.status;
         if (AutoPilot.active) return String.format("AUTO jedzie  %.2f b/tick", AutoPilot.curSpeed);
         if (BoatSpeedMod.following) return "Follow  " + activeName();
         if (BoatSpeedMod.recording) return "Nagrywanie  " + BoatSpeedMod.fmt(BoatSpeedMod.recordingElapsedMs());
@@ -516,6 +531,7 @@ public class ShootersScreen extends Screen {
     }
 
     private void stopAll() {
+        if (RaceBot.enabled) RaceBot.toggle();
         if (AutoPilot.active) AutoPilot.toggle();
         if (BoatSpeedMod.following) BoatSpeedMod.toggleFollow();
         if (BoatSpeedMod.recording) BoatSpeedMod.toggleRecord();
@@ -618,22 +634,24 @@ public class ShootersScreen extends Screen {
 
     private boolean featOn(int i) {
         return switch (i) {
-            case 0 -> AutoPilot.active;
-            case 1 -> BoatSpeedMod.speedEnabled;
-            case 2 -> BoatSpeedMod.ghostWalls;
-            case 3 -> BoatSpeedMod.showTrail;
-            case 4 -> BoatSpeedMod.following;
+            case 0 -> RaceBot.enabled;
+            case 1 -> AutoPilot.active;
+            case 2 -> BoatSpeedMod.speedEnabled;
+            case 3 -> BoatSpeedMod.ghostWalls;
+            case 4 -> BoatSpeedMod.showTrail;
+            case 5 -> BoatSpeedMod.following;
             default -> BoatSpeedMod.recording;
         };
     }
 
     private String featSub(int i) {
         return switch (i) {
-            case 0 -> AutoPilot.active ? "jedzie sam" : "sam wyznacza trasę";
-            case 1 -> String.format("%.2f b/tick", BoatSpeedMod.speed);
-            case 2 -> "przez ściany";
-            case 3 -> "cienka linia trasy";
-            case 4 -> BoatSpeedMod.following ? "jedzie po trasie" : activeName();
+            case 0 -> RaceBot.enabled ? RaceBot.status : "full auto";
+            case 1 -> AutoPilot.active ? "jedzie sam" : "sam wyznacza trasę";
+            case 2 -> String.format("%.2f b/tick", BoatSpeedMod.speed);
+            case 3 -> "przez ściany";
+            case 4 -> "cienka linia trasy";
+            case 5 -> BoatSpeedMod.following ? "jedzie po trasie" : activeName();
             default -> BoatSpeedMod.recording ? BoatSpeedMod.fmt(BoatSpeedMod.recordingElapsedMs()) : "nagraj trasę";
         };
     }

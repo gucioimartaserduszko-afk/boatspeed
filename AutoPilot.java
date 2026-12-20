@@ -51,17 +51,24 @@ public class AutoPilot {
         }
     }
 
+    /** Pozwala botowi (RaceBot) wstrzymać wykrywanie "utknięcia" na czas odliczania przed startem. */
+    public static int grace = 0;
+
     public static void toggle() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (active) {
             stop(mc, "AUTO wyłączony");
             return;
         }
+        begin(mc, true);
+    }
+
+    public static boolean begin(MinecraftClient mc, boolean announce) {
         AbstractBoatEntity boat = null;
         if (mc.player != null && mc.player.getVehicle() instanceof AbstractBoatEntity b) boat = b;
         if (boat == null) {
-            say(mc, "Najpierw wsiądź do łódki");
-            return;
+            if (announce) say(mc, "Najpierw wsiądź do łódki");
+            return false;
         }
         if (BoatSpeedMod.recording) BoatSpeedMod.toggleRecord();
         BoatSpeedMod.following = false;
@@ -80,7 +87,8 @@ public class AutoPilot {
         calm = 0;
         path.clear();
         active = true;
-        say(mc, "AUTO włączony (S = hamulec i wyłączenie)");
+        if (announce) say(mc, "AUTO włączony (S = hamulec i wyłączenie)");
+        return true;
     }
 
     public static void stop(MinecraftClient mc, String message) {
@@ -242,6 +250,7 @@ public class AutoPilot {
         ClientWorld w = mc.world;
         if (w == null) return;
         if (logCool > 0) logCool--;
+        if (grace > 0) grace--;
         double bx = boat.getX(), by = boat.getY(), bz = boat.getZ();
         beginGrid(w, bx, by, bz);
 
@@ -289,7 +298,7 @@ public class AutoPilot {
             target = Math.min(target, 0.07 * ahead + 0.25);
         } else {
             // prawie brak drogi: tryb odzyskiwania
-            if (++noRoad > 3) {
+            if (grace == 0 && ++noRoad > 3) {
                 note("brak drogi, odzyskuję");
                 recover = 25;
                 if (++recoveries > 6) {
@@ -318,7 +327,7 @@ public class AutoPilot {
         double moved = Math.hypot(bx - lastX, bz - lastZ);
         lastX = bx;
         lastZ = bz;
-        if (curSpeed > 0.25 && moved < 0.05) {
+        if (curSpeed > 0.25 && moved < 0.05 && grace == 0) {
             if (++stuck > 12) {
                 stuck = 0;
                 note("łódka stoi, odzyskuję");
