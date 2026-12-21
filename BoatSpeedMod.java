@@ -371,7 +371,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             showTrail = Boolean.parseBoolean(p.getProperty("showTrail", String.valueOf(showTrail)));
             showParticles = Boolean.parseBoolean(p.getProperty("showParticles", String.valueOf(showParticles)));
             AutoPilot.maxTurnDeg = Math.max(6, Math.min(30, num(p, "autoTurn", AutoPilot.maxTurnDeg)));
-            AutoPilot.wallMargin = Math.max(0.5, Math.min(1.6, num(p, "autoMargin", AutoPilot.wallMargin)));
+            AutoPilot.wallMargin = Math.max(0.5, Math.min(1.6, num(p, "autoMargin", AutoPilot.wallMargin)));\n            AutoPilot.speedTicks = (int) Math.max(0, Math.min(4, num(p, "autoSpeedTicks", AutoPilot.speedTicks)));
             uiAccent = (int) Math.max(0, Math.min(5, num(p, "uiAccent", uiAccent)));
             uiOpacity = Math.max(0.2, Math.min(1.0, num(p, "uiOpacity", uiOpacity)));
             uiScale = Math.max(0.7, Math.min(1.6, num(p, "uiScale", uiScale)));
@@ -407,7 +407,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("showTrail", String.valueOf(showTrail));
             p.setProperty("showParticles", String.valueOf(showParticles));
             p.setProperty("autoTurn", String.valueOf(AutoPilot.maxTurnDeg));
-            p.setProperty("autoMargin", String.valueOf(AutoPilot.wallMargin));
+            p.setProperty("autoMargin", String.valueOf(AutoPilot.wallMargin));\n            p.setProperty("autoSpeedTicks", String.valueOf(AutoPilot.speedTicks));
             p.setProperty("uiAccent", String.valueOf(uiAccent));
             p.setProperty("uiOpacity", String.valueOf(uiOpacity));
             p.setProperty("uiScale", String.valueOf(uiScale));

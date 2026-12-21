@@ -15,3 +15,9 @@ DODATEK SPEED BOOST:
 - AUTO ma teraz cel prędkości 1.25–1.45 bloku/tick (ok. 25–29 bloków/s w teorii), z mnożnikiem ustawienia speed.
 - Przy łagodnej trasie target jest wyższy; przy ciasnych zakrętach i bliskich ścianach nadal obniżany dla bezpieczeństwa.
 - To limit sterowania, nie gwarantowana prędkość serwerowa: fizyka/anty-cheat serwera może ją ograniczyć.
+
+
+Poprawki Full Auto wyścigów łódek:
+- AutoPilot.speedTicks: poziom 0-4, domyślnie 1 (ustawienie autoSpeedTicks w pliku boatspeed.properties).
+- Zwiększony cel prędkości AUTO oraz łagodniejsze, ciągłe wyprowadzanie od ścian.
+- Klikanie NPC jest jawnie interakcją MAIN_HAND (prawy przycisk), bez swing/ataku.

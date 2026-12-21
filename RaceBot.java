@@ -496,7 +496,7 @@ public class RaceBot {
     }
 
     private static boolean interact(MinecraftClient mc, Entity e) {
-        // Standardowa interakcja prawego przycisku. Celuj lekko poniżej środka (tors).
+        // Prawy przycisk = interakcja ręką główną (MAIN_HAND), nie atak. Celuj lekko poniżej środka (tors).
         Vec3d hit = new Vec3d(e.getX(), e.getBoundingBox().getCenter().y - 0.28, e.getZ());
         EntityHitResult hr = new EntityHitResult(e, hit);
         ActionResult r = mc.interactionManager.interactEntityAtLocation(mc.player, e, hr, Hand.MAIN_HAND);

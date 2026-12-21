@@ -26,6 +26,8 @@ public class AutoPilot {
     public static double maxTurnDeg = 14;   // (zachowane w zapisie ustawień; sterowanie idzie klawiszami)
     public static double cornerSlow = 0.7;  // jak mocno zwalniać w zakrętach (0-1)
     public static double wallMargin = 0.85; // odstęp od ściany (bloki)
+    /** Dodatkowy poziom agresywności Full Auto: 0-4, domyślnie 1. */
+    public static int speedTicks = 1;
     public static double steerDead = 3.0;   // martwa strefa skrętu (stopnie) - większa = spokojniej
     public static boolean ignoreFloor = true; // nie sprawdzaj podłoża (woda/szkło/lód - liczą się tylko ściany)
     public static int grace = 0;            // wstrzymaj wykrywanie "utknięcia" (odliczanie przed startem)
@@ -273,7 +275,7 @@ public class AutoPilot {
         if (path.size() < 4) plan(bx, by, bz, heading, m * 0.45);
         int n = path.size();
 
-        double target = Math.min(1.75, Math.max(1.55, BoatSpeedMod.speed * 1.85)); // szybszy AUTO: cel 1.55–1.75 bloku/tick; nadal sterowanie normalnymi klawiszami
+        double target = Math.min(2.15, Math.max(1.65, BoatSpeedMod.speed * 1.95 + speedTicks * 0.10)); // Full Auto speed 0-4: agresywniej, bez teleportowania i bez omijania fizyki
         double ang = heading;
         double ahead = ray(bx, bz, heading, MAXR, m * 0.8);
 
