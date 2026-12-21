@@ -45,8 +45,7 @@ public class AutoPilot {
     private static int gcx, gcz, gAge = 999, gLastY = Integer.MIN_VALUE;
     private static double gby;
 
-    private static double heading = 0, lastForwardHeading = 0;
-    private static boolean hasForwardHeading = false;
+    private static double heading = 0;
     private static float lastYaw = 0;
     private static boolean ourBack = false, keysHeld = false;
     private static int stuck = 0, noRoad = 0, reverse = 0, recoveries = 0, calm = 0, logCool = 0;
@@ -79,8 +78,6 @@ public class AutoPilot {
         if (BoatSpeedMod.recording) BoatSpeedMod.toggleRecord();
         BoatSpeedMod.following = false;
         lastYaw = boat.getYaw();
-        lastForwardHeading = Math.toRadians(boat.getYaw()) + Math.PI / 2;
-        hasForwardHeading = true;
         stuck = 0;
         noRoad = 0;
         reverse = 0;
@@ -211,13 +208,10 @@ public class AutoPilot {
         double fan = Math.toRadians(10);
         for (int s = 0; s < STEPS; s++) {
             double bestScore = -1e9, bestAng = a;
-            for (int k = -5; k <= 5; k++) {
+            for (int k = -4; k <= 4; k++) {
                 double ang = a + k * fan;
                 double clear = ray(x, z, ang, MAXR, m);
-                double sideL = ray(x, z, ang + Math.PI / 2, 3.5, m * 0.72);
-                double sideR = ray(x, z, ang - Math.PI / 2, 3.5, m * 0.72);
-                double centered = Math.min(sideL, sideR);
-                double score = clear + centered * 0.35 - Math.abs(k) * 0.95;
+                double score = clear - Math.abs(k) * 0.8;
                 if (score > bestScore) {
                     bestScore = score;
                     bestAng = ang;
@@ -268,47 +262,20 @@ public class AutoPilot {
         beginGrid(w, bx, by, bz);
 
         float yaw = boat.getYaw();
-        double boatHeading = Math.toRadians(yaw) + Math.PI / 2;
+        heading = Math.toRadians(yaw) + Math.PI / 2;     // dokąd naprawdę jest skierowana łódka
         Vec3d vel = boat.getVelocity();
         double v = Math.hypot(vel.x, vel.z);
         curSpeed = v;
 
-        // Po odbiciu od ściany serwer czasem obraca łódkę/jej yaw o dużą wartość.
-        // Przy małej prędkości nie przyjmuj nagłego obrotu jako nowego kierunku jazdy:
-        // zachowaj poprzedni kurs i wróć do niego sterowaniem do przodu (bez S/reverse).
-        if (!hasForwardHeading) {
-            lastForwardHeading = boatHeading;
-            hasForwardHeading = true;
-        }
-        if (v > 0.10) {
-            double velocityHeading = Math.atan2(vel.z, vel.x);
-            // do kursu trasy wliczamy tylko ruch "do przodu" (zgodny z yaw) i nie odwrotny do dotychczasowego kursu
-            if (Math.abs(wrap(velocityHeading - boatHeading)) < Math.toRadians(75)
-                    && Math.abs(wrap(velocityHeading - lastForwardHeading)) < Math.toRadians(100)) {
-                lastForwardHeading += clamp(wrap(velocityHeading - lastForwardHeading), -Math.toRadians(4), Math.toRadians(4));
-            }
-        }
-        double yawJump = Math.abs(wrap(boatHeading - lastForwardHeading));
-        boolean wrongWay = yawJump > Math.toRadians(100); // łódka obrócona tyłem do trasy po uderzeniu
-        if (wrongWay) note("łódka tyłem do trasy, zawracam");
-        heading = (wrongWay || (v < 0.08 && yawJump > Math.toRadians(48))) ? lastForwardHeading : boatHeading;
-
-        // trasę planujemy z kierunku faktycznego ruchu (łódka na lodzie dryfuje, yaw to nie kierunek jazdy)
-        double planHeading = heading;
-        if (v > 0.35) {
-            double vh = Math.atan2(vel.z, vel.x);
-            if (Math.abs(wrap(vh - heading)) < Math.toRadians(70)) planHeading = vh;
-        }
-
-        double m = clamp(wallMargin + 0.22 + v * 0.12, 1.12, 1.65); // większy margines na szerokość łódki i prędkość
-        plan(bx, by, bz, planHeading, m);
-        if (path.size() < 4) plan(bx, by, bz, planHeading, m * 0.6);
-        if (path.size() < 4) plan(bx, by, bz, planHeading, m * 0.45);
+        double m = wallMargin;
+        plan(bx, by, bz, heading, m);
+        if (path.size() < 4) plan(bx, by, bz, heading, m * 0.6);
+        if (path.size() < 4) plan(bx, by, bz, heading, m * 0.45);
         int n = path.size();
 
-        double target = BoatSpeedMod.speed;      // tu: maksymalna prędkość, reszta to fizyka łódki
+        double target = Math.min(1.45, Math.max(1.25, BoatSpeedMod.speed * 1.60)); // szybki AUTO: cel 1.25–1.45 bloku/tick, bez przekraczania bezpiecznego limitu
         double ang = heading;
-        double ahead = ray(bx, bz, planHeading, MAXR, m * 0.9);
+        double ahead = ray(bx, bz, heading, MAXR, m * 0.8);
 
         if (n >= 3) {
             noRoad = 0;
@@ -323,72 +290,56 @@ public class AutoPilot {
                 BoatSpeedMod.Frame a1 = path.get(idx), a2 = path.get(far);
                 curv = Math.max(curv, Math.abs(wrap(Math.atan2(a2.z() - a1.z(), a2.x() - a1.x()) - heading)));
             }
-            target *= clamp(1.0 - curv / (Math.PI / 2) * 0.5 * cornerSlow, 0.5, 1.0);
-            // maks. prędkość w zakręcie ~ sqrt(przyspieszenie_boczne * promień); tarcie lodu ~2% na blok, więc
-            // prędkość teraz może być wyższa o exp(0.02 * odległość do zakrętu)
-            double aLat = 0.05 - 0.035 * cornerSlow;
-            double distAlong = 0;
-            double vlim = target;
-            for (int i = 1; i + 2 < n; i++) {
-                BoatSpeedMod.Frame p0 = path.get(i - 1), p1 = path.get(i), p2 = path.get(i + 1), p3 = path.get(i + 2);
-                distAlong += Math.hypot(p1.x() - p0.x(), p1.z() - p0.z());
-                double d1 = Math.atan2(p1.z() - p0.z(), p1.x() - p0.x());
-                double d2 = Math.atan2(p3.z() - p2.z(), p3.x() - p2.x());
-                double dth = Math.abs(wrap(d2 - d1));
-                if (dth < 0.05) continue;
-                double rad = (3.0 * STEP) / dth;
-                double vc = Math.max(0.3, Math.sqrt(aLat * rad));
-                vlim = Math.min(vlim, vc * Math.exp(0.02 * distAlong));
-            }
-            target = vlim;
-            if (ahead < 6.0) target = Math.min(target, 0.3 * Math.exp(0.02 * ahead) + 0.05);
+            target *= clamp(1.0 - curv / (Math.PI / 2) * cornerSlow, 0.3, 1.0);
+            target = Math.min(target, 0.12 * ahead + 0.25);
         } else {
-            target = Math.min(target, 0.5);      // brak drogi: jedź prosto powoli, nie rzucaj się
+            target = Math.min(target, 0.85);      // brak drogi: nadal szybciej, ale ostrożnie przy niepewnej trasie
             if (grace == 0 && ++noRoad > 40) {
-                note("ciasny odcinek, szukam otwartego kierunku (bez cofania)");
-                ang = bestOpenDirection(bx, bz, m * 0.75);
-                target = Math.min(target, 0.22);
+                // Nie cofamy: wybierz bezpieczniejszy kierunek i koryguj tor jadąc do przodu.
+                note("brak drogi, szukam wolnego kierunku (bez cofania)");
+                ang = bestOpenDirection(bx, bz, m * 0.65);
                 noRoad = 0;
-                recoveries = Math.min(recoveries + 1, 6);
+                if (++recoveries > 12) recoveries = 0; // kontynuuj próbę, nie wyłączaj automatu
             }
         }
 
         // start wyścigu: jedź prosto przed siebie (żeby nie ruszyć do tyłu przez zły kierunek z planera)
         if (launch > 0) {
             launch--;
-            if (ahead < 8.0) launch = 0;
+            if (ahead < 3.0) launch = 0;
             else ang = heading;
         }
 
-        boolean fwd, back = false;
-        if (reverse > 0) reverse = 0; // recovery wyłącznie do przodu
-        fwd = true;
+        // W AUTO zawsze jedziemy do przodu. Po kolizji/utknięciu wybieramy wolny
+        // kierunek przed łódką i obracamy się w jego stronę, zamiast używać S.
+        boolean fwd = true, back = false;
+        if (reverse > 0) {
+            reverse = 0;
+            ang = bestOpenDirection(bx, bz, m * 0.65);
+        }
+        if (ahead < 2.8) {
+            double escape = bestOpenDirection(bx, bz, m * 0.65);
+            if (Math.abs(wrap(escape - heading)) > Math.toRadians(18)) ang = escape;
+            target = Math.min(target, 0.48);
+        }
 
         // sterowanie klawiszami A/D z przewidywaniem (łódka na lodzie długo się kręci po puszczeniu klawisza)
-        if (v > 0.4 && launch == 0) {
-            double velAng = Math.atan2(vel.z, vel.x);
-            if (Math.abs(wrap(velAng - heading)) < Math.toRadians(70)) {
-                ang += clamp(1.4 * wrap(ang - velAng), -Math.toRadians(50), Math.toRadians(50));
-            }
-        }
         double want = Math.toDegrees(ang) - 90.0;
         float err = MathHelper.wrapDegrees((float) (want - yaw));
         float rate = MathHelper.wrapDegrees(yaw - lastYaw);
         lastYaw = yaw;
         float pred = err - rate * Math.abs(rate) / 2.0f;
         boolean left = pred < -steerDead, right = pred > steerDead;
-        // Nie używamy cofania: unikamy gwałtownych zmian kierunku i reverse.
-        if (fwd) fwd = v < target && Math.abs(err) < 80f;
+        if (fwd) fwd = v < target && Math.abs(err) < 105f;
 
         // utknięcie: gaz wciśnięty, a łódka stoi
         if (!back && fwd && v < 0.03 && grace == 0 && launch == 0) {
             if (++stuck > 30) {
                 stuck = 0;
-                note("łódka zwalnia przy przeszkodzie, korekta do przodu");
-                ang = bestOpenDirection(bx, bz, m * 0.7);
-                stuck = 0;
-                target = Math.min(target, 0.18);
-                recoveries = Math.min(recoveries + 1, 6);
+                note("łódka stoi, koryguję kierunek i jadę do przodu");
+                ang = bestOpenDirection(bx, bz, m * 0.65);
+                target = Math.min(Math.max(target, 0.45), 0.75);
+                if (++recoveries > 12) recoveries = 0;
             }
         } else {
             stuck = 0;
@@ -398,15 +349,6 @@ public class AutoPilot {
             }
         }
 
-        // Awaryjne odciążenie skrętu przy ścianie: kieruj ku większej wolnej przestrzeni,
-        // ale nie odwracaj ruchu. Powolne przejście ogranicza odbijanie na ciasnych zakrętach.
-        if (ahead < 2.8 && n < 4) {
-            ang = bestOpenDirection(bx, bz, m * 0.75);
-            float safeErr = MathHelper.wrapDegrees((float) (Math.toDegrees(ang) - 90.0 - yaw));
-            left = safeErr < -steerDead;
-            right = safeErr > steerDead;
-            fwd = v < Math.min(target, 0.16);
-        }
         apply(mc, fwd, back, left, right);
     }
 }

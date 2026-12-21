@@ -6,9 +6,7 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.entity.vehicle.AbstractBoatEntity;
@@ -16,7 +14,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.EntityHitResult;
@@ -67,12 +64,6 @@ public class RaceBot {
     private static final List<BlockPos> path = new ArrayList<>();
     private static int pathIdx, repath, stuck, stuckStreak, arriveTicks, attempts, joinTicks, lobbyTicks;
     private static int notMounted, endTicks, guiTicks, guiCool, searchTicks, autoRestarts, restartCool, sockTick;
-    private static int joinRetryTicks, joinRetryCount;
-    public static double npcAimDy = 1.0;     // wysokość punktu celowania nad pozycją zapisanego NPC (klatka piersiowa)
-    public static String npcEntName = "";    // nazwa zapisanego NPC (do odróżnienia od graczy w tłumie)
-    private static int useTicks = 0;
-    private static java.lang.reflect.Method textGetter;
-    private static boolean textGetterTried = false;
     private static int lastSock = -1;
     private static boolean keysDown = false;
     private static Vec3d lastPos = Vec3d.ZERO, joinPos = Vec3d.ZERO, goalPos = Vec3d.ZERO;
@@ -101,7 +92,6 @@ public class RaceBot {
         state = State.OFF;
         status = "wyłączony";
         release(mc);
-        releaseUse(mc);
         path.clear();
         if (message != null) BoatSpeedMod.msg(mc, message);
     }
@@ -155,7 +145,6 @@ public class RaceBot {
         updateSocks(mc);
         RaceHud.tick(mc);
         if (!enabled) return;
-        if (useTicks > 0 && state != State.WALK) releaseUse(mc);
 
         boolean mounted = mc.player.getVehicle() instanceof AbstractBoatEntity;
         if (mounted && state != State.RACING) enterRacing(mc);
@@ -245,22 +234,24 @@ public class RaceBot {
             state = State.SEARCH;
             return;
         }
-        Vec3d center = target != null ? aimPoint(mc, target) : new Vec3d(npcX, npcY + npcAimDy, npcZ);
+        Vec3d center = target != null ? target.getBoundingBox().getCenter() : new Vec3d(npcX, npcY + 1.0, npcZ);
         double dist = p.getEyePos().distanceTo(center);
         status = String.format("idę do NPC (%.0f bl.)", dist);
 
-        if (dist <= 2.8) {
+        if (dist <= 2.6) {
             release(mc);
             if (target == null) {
                 status = "czekam na NPC";
                 return;
             }
             lookAt(p, center);
-            if (++arriveTicks >= 4) doInteract(mc);
+            if (++arriveTicks >= 3) {
+                arriveTicks = 0;
+                doInteract(mc);
+            }
             return;
         }
         arriveTicks = 0;
-        useTicks = 0;
 
         Vec3d pos = p.getPos();
         double moved = Math.hypot(pos.x - lastPos.x, pos.z - lastPos.z);
@@ -289,87 +280,31 @@ public class RaceBot {
     }
 
     private static void doInteract(MinecraftClient mc) {
-        if (target == null) {
-            state = State.SEARCH;
-            status = "szukam właściwego NPC";
-            return;
-        }
-        if (!useClick(mc, target)) return; // klik trwa kilka ticków (przytrzymanie prawego przycisku)
-        arriveTicks = 0;
+        boolean ok = interact(mc, target);
         attempts++;
-        BoatSpeedMod.log("Bot: prawy klik w NPC");
+        BoatSpeedMod.log("Bot: klik w Mikołaja" + (ok ? "" : " (bez reakcji)"));
         joinPos = mc.player.getPos();
         joinTicks = 0;
-        joinRetryTicks = 0;
-        joinRetryCount = 0;
         state = State.JOINING;
         status = "wchodzę do wyścigu";
-    }
-
-    /**
-     * Prawdziwy prawy przycisk myszy ("użyj", jak przy jedzeniu): gdy celownik jest na NPC, przytrzymujemy klawisz
-     * użycia na 2 ticki, więc gra wysyła dokładnie takie pakiety jak przy ręcznym kliknięciu (bez ataku i bez machania mieczem).
-     * Gdy celownik nie trafia (np. ktoś stoi przed NPC), wysyłamy bezpośrednio interakcję z NPC.
-     */
-    private static boolean useClick(MinecraftClient mc, Entity npc) {
-        Entity click = isHologramLike(npc) ? livingUnder(mc, npc.getPos(), 0.9, 4.2) : npc;
-        if (useTicks == 0) {
-            boolean onTarget = false;
-            if (click != null && mc.crosshairTarget instanceof EntityHitResult ehr) {
-                Entity ce = ehr.getEntity();
-                onTarget = ce == click || (ce instanceof LivingEntity && !(ce instanceof ArmorStandEntity)
-                        && ce.squaredDistanceTo(click) < 1.0);
-            }
-            if (onTarget) {
-                mc.options.useKey.setPressed(true);
-                useTicks = 1;
-                return false;
-            }
-            interact(mc, click != null ? click : npc);
-            return true;
-        }
-        if (++useTicks >= 3) {
-            releaseUse(mc);
-            return true;
-        }
-        return false;
-    }
-
-    private static void releaseUse(MinecraftClient mc) {
-        if (useTicks > 0) mc.options.useKey.setPressed(false);
-        useTicks = 0;
     }
 
     private static void doJoining(MinecraftClient mc, boolean mounted) {
         joinTicks++;
         if (handleGui(mc)) return;
-        status = "kliknięto NPC — czekam na teleport / łódkę";
-        release(mc); // po interakcji nie chodź dalej; serwer może teleportować z opóźnieniem
+        status = "czekam na wejście do wyścigu";
         if (mounted) return;
-
-        // Teleport do poczekalni/spawnu to potwierdzenie, że klik zadziałał.
-        if (mc.player.getPos().distanceTo(joinPos) > 12.0) {
+        if (mc.player.getPos().distanceTo(joinPos) > 12) {
             state = State.LOBBY;
             lobbyTicks = 0;
-            BoatSpeedMod.log("Bot: teleport po kliknięciu NPC — czekam na start łódki");
+            BoatSpeedMod.log("Bot: jestem w poczekalni");
             return;
         }
-
-        // Nie wracaj od razu do SEARCH po 5 s: NPC/serwer potrafią odpowiedzieć z opóźnieniem.
-        // Ponawiaj standardowy prawy klik w NPC co ~4 s, stojąc w miejscu.
-        if (++joinRetryTicks >= 80 && joinRetryCount < 6) {
-            joinRetryTicks = 0;
-            joinRetryCount++;
-            Entity e = findNpc(mc);
-            if (e != null && mc.player.getEyePos().distanceTo(aimPoint(mc, e)) <= 3.2) {
-                lookAt(mc.player, aimPoint(mc, e));
-                boolean ok = interact(mc, e);
-                BoatSpeedMod.log("Bot: ponowny prawy klik NPC " + joinRetryCount + "/6" + (ok ? "" : " (brak potwierdzenia klienta)"));
+        if (joinTicks > 100) { // 5 s bez efektu - spróbuj jeszcze raz
+            if (attempts >= 4) {
+                BoatSpeedMod.log("Bot: Mikołaj nie reaguje, próbuję od nowa");
+                attempts = 0;
             }
-        }
-        if (joinTicks > 1200) { // minuta bez teleportu/wejścia — dopiero wtedy ponów cykl
-            BoatSpeedMod.log("Bot: brak reakcji serwera przez 60 s, ponawiam szukanie NPC");
-            attempts = 0;
             state = State.SEARCH;
         }
     }
@@ -458,144 +393,63 @@ public class RaceBot {
         return false;
     }
 
-    private static boolean isHologramLike(Entity e) {
-        return e instanceof ArmorStandEntity || e instanceof DisplayEntity;
-    }
-
-    /** Tekst hologramu: nazwa armor standa albo treść Text Display (przez mapowania, bo getter jest prywatny). */
-    private static String textOf(Entity e) {
-        String n = norm(e.getName().getString());
-        if (e.getCustomName() != null) n += " " + norm(e.getCustomName().getString());
-        if (e instanceof DisplayEntity.TextDisplayEntity) {
-            try {
-                if (!textGetterTried) {
-                    textGetterTried = true;
-                    String mn = FabricLoader.getInstance().getMappingResolver().mapMethodName(
-                            "intermediary", "net.minecraft.class_8123", "method_48915", "()Lnet/minecraft/class_2561;");
-                    java.lang.reflect.Method m = DisplayEntity.TextDisplayEntity.class.getDeclaredMethod(mn);
-                    m.setAccessible(true);
-                    textGetter = m;
-                }
-                if (textGetter != null) {
-                    Object o = textGetter.invoke(e);
-                    if (o instanceof Text t) n += " " + norm(t.getString());
-                }
-            } catch (Throwable ignored) {
-                // brak dostępu do tekstu - zostaje samo dopasowanie po nazwie / zapisanej pozycji
-            }
-        }
-        return n;
-    }
-
-    /** Żywa istota (nie hologram) tuż pod punktem hologramu: NPC stoi pod napisem, a nie obok. */
-    private static Entity livingUnder(MinecraftClient mc, Vec3d holo, double maxH, double maxBelow) {
-        Entity best = null;
-        double bs = Double.MAX_VALUE;
-        for (Entity e : mc.world.getEntities()) {
-            if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity)) continue;
-            double h = Math.hypot(e.getX() - holo.x, e.getZ() - holo.z);
-            double below = holo.y - e.getY();
-            if (h > maxH || below < 0.3 || below > maxBelow) continue;
-            double sc = h + (isRealPlayer(mc, e) ? 0.8 : 0.0);
-            if (sc < bs) {
-                bs = sc;
-                best = e;
-            }
-        }
-        return best;
-    }
-
-    /** Żywa istota (nie hologram) przy zapisanym punkcie; preferuje tę o zapisanej nazwie i nie-gracza z tab-listy. */
-    private static Entity livingNear(MinecraftClient mc, Vec3d pos, double maxH) {
-        Entity best = null;
-        double bs = Double.MAX_VALUE;
-        for (Entity e : mc.world.getEntities()) {
-            if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity)) continue;
-            double h = Math.hypot(e.getX() - pos.x, e.getZ() - pos.z);
-            if (h > maxH || Math.abs(e.getY() - pos.y) > 2.5) continue;
-            double sc = h + (isRealPlayer(mc, e) ? 0.8 : 0.0);
-            if (!npcEntName.isEmpty() && npcEntName.equals(e.getName().getString())) sc -= 2.0;
-            if (sc < bs) {
-                bs = sc;
-                best = e;
-            }
-        }
-        return best;
-    }
-
-    /** Punkt celowania: klatka piersiowa NPC (nie hologram nad głową). */
-    private static Vec3d aimPoint(MinecraftClient mc, Entity e) {
-        if (isHologramLike(e) || e.getHeight() < 0.6f) {
-            Entity under = livingUnder(mc, e.getPos(), 0.9, 4.2);
-            if (under != null) e = under;
-            else return new Vec3d(e.getX(), e.getY() - 1.2, e.getZ());
-        }
-        Box b = e.getBoundingBox();
-        return new Vec3d((b.minX + b.maxX) / 2, b.minY + (b.maxY - b.minY) * 0.6, (b.minZ + b.maxZ) / 2);
-    }
-
     private static Entity findNpc(MinecraftClient mc) {
-        if (npcSet) { // zapisana pozycja: żywa istota tuż przy niej (nie hologram, nie dowolny obiekt)
-            return livingNear(mc, new Vec3d(npcX, npcY, npcZ), 1.8);
-        }
-        Entity holo = null, direct = null;
-        double hd = Double.MAX_VALUE, dd = Double.MAX_VALUE;
-        for (Entity e : mc.world.getEntities()) {
-            if (e == mc.player || !nameMatches(textOf(e))) continue;
-            double d = e.squaredDistanceTo(mc.player);
-            if (isHologramLike(e)) {
-                if (d < hd) {
-                    hd = d;
-                    holo = e;
+        if (npcSet) { // zapisana pozycja: bierzemy żywą istotę (nie gracza z tab-listy) w jej pobliżu
+            Vec3d np = new Vec3d(npcX, npcY, npcZ);
+            Entity best = null;
+            double bd = 16.0;
+            for (Entity e : mc.world.getEntities()) {
+                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) continue;
+                double d = e.getPos().squaredDistanceTo(np);
+                if (d < bd) {
+                    bd = d;
+                    best = e;
                 }
-            } else if (e instanceof LivingEntity && !isRealPlayer(mc, e) && d < dd) {
-                dd = d;
-                direct = e;
+            }
+            return best;
+        }
+        Entity best = null, armor = null;
+        double bd = Double.MAX_VALUE, ad = Double.MAX_VALUE;
+        for (Entity e : mc.world.getEntities()) {
+            if (e == mc.player) continue;
+            String n = norm(e.getName().getString());
+            if (e.getCustomName() != null) n += " " + norm(e.getCustomName().getString());
+            if (!nameMatches(n)) continue;
+            double d = e.squaredDistanceTo(mc.player);
+            if (e instanceof ArmorStandEntity) {
+                if (d < ad) {
+                    ad = d;
+                    armor = e;
+                }
+            } else if (!isRealPlayer(mc, e) && d < bd) {
+                bd = d;
+                best = e;
             }
         }
-        if (direct != null) return direct;
-        if (holo != null) {
-            Entity npc = livingUnder(mc, holo.getPos(), 0.9, 4.2);
-            return npc != null ? npc : holo;
+        if (best != null) return best;
+        if (armor != null) { // napis wisi na hologramie: szukamy NPC obok (nie prawdziwego gracza)
+            Entity near = null;
+            double nd = 12.0;
+            for (Entity e : mc.world.getEntities()) {
+                if (e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) continue;
+                double d = e.squaredDistanceTo(armor);
+                if (d < nd) {
+                    nd = d;
+                    near = e;
+                }
+            }
+            return near != null ? near : armor;
         }
         return null;
     }
 
-    /** Przycisk "Ustaw NPC": z celownika (promień), potem po napisie nad NPC, potem najbliższy w 6 blokach. */
+    /** Przycisk "Ustaw NPC": zapamiętuje NPC z celownika (albo najbliższego w 8 blokach) i jego pozycję. */
     public static void setNpc(MinecraftClient mc) {
         if (mc.player == null || mc.world == null) return;
         Entity e = mc.targetedEntity;
-        if (e == null || e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity)) e = null;
-        if (e == null) { // promień z celownika przez hitboxy istot
-            Vec3d eye = mc.player.getEyePos();
-            Vec3d end = eye.add(mc.player.getRotationVec(1.0f).multiply(8.0));
-            double bd = Double.MAX_VALUE;
-            for (Entity c : mc.world.getEntities()) {
-                if (c == mc.player || c instanceof ArmorStandEntity || !(c instanceof LivingEntity)) continue;
-                java.util.Optional<Vec3d> hit = c.getBoundingBox().expand(0.25).raycast(eye, end);
-                if (hit.isEmpty()) continue;
-                double d = eye.distanceTo(hit.get()) + (isRealPlayer(mc, c) ? 1.5 : 0.0);
-                if (d < bd) {
-                    bd = d;
-                    e = c;
-                }
-            }
-        }
-        if (e == null) { // po napisie nad NPC
-            Entity f = null;
-            double fd = Double.MAX_VALUE;
-            for (Entity c : mc.world.getEntities()) {
-                if (c == mc.player || !isHologramLike(c) || !nameMatches(textOf(c))) continue;
-                double d = c.squaredDistanceTo(mc.player);
-                if (d < fd) {
-                    fd = d;
-                    f = c;
-                }
-            }
-            if (f != null) e = livingUnder(mc, f.getPos(), 0.9, 4.2);
-        }
-        if (e == null) { // najbliższy nie-gracz w 6 blokach
-            double bd = 36.0;
+        if (e == null || e == mc.player || e instanceof ArmorStandEntity || !(e instanceof LivingEntity) || isRealPlayer(mc, e)) {
+            e = null;
+            double bd = 64.0;
             for (Entity c : mc.world.getEntities()) {
                 if (c == mc.player || c instanceof ArmorStandEntity || !(c instanceof LivingEntity) || isRealPlayer(mc, c)) continue;
                 double d = c.squaredDistanceTo(mc.player);
@@ -606,29 +460,22 @@ public class RaceBot {
             }
         }
         if (e == null) {
-            BoatSpeedMod.msg(mc, "Nie widzę NPC - stań przed nim i patrz na niego (celownik na NPC)");
+            BoatSpeedMod.msg(mc, "Nie widzę NPC w pobliżu - podejdź bliżej i patrz na niego");
             return;
         }
         Vec3d p = e.getPos();
         npcX = p.x;
         npcY = p.y;
         npcZ = p.z;
-        npcAimDy = e.getHeight() * 0.6;
-        npcEntName = e.getName().getString();
         npcSet = true;
         BoatSpeedMod.saveSettings();
-        BoatSpeedMod.msg(mc, "NPC zapisany: " + npcEntName + " (" + (int) p.x + ", " + (int) p.y + ", " + (int) p.z + ")");
+        BoatSpeedMod.msg(mc, "NPC zapisany: " + e.getName().getString() + " (" + (int) p.x + ", " + (int) p.y + ", " + (int) p.z + ")");
     }
 
     /** Ramka do podświetlenia NPC (rysowana w TrailRenderer), gdy bot idzie do niego. */
     public static Box highlight() {
         if (!enabled || !(state == State.SEARCH || state == State.WALK || state == State.JOINING)) return null;
-        if (target != null && !target.isRemoved()) {
-            Box hb = target.getBoundingBox();
-            if (hb.getLengthY() < 0.6) hb = new Box(target.getX() - 0.4, target.getY() - 2.0, target.getZ() - 0.4,
-                    target.getX() + 0.4, target.getY() - 0.1, target.getZ() + 0.4);
-            return hb.expand(0.15);
-        }
+        if (target != null && !target.isRemoved()) return target.getBoundingBox().expand(0.15);
         if (npcSet) return new Box(npcX - 0.4, npcY, npcZ - 0.4, npcX + 0.4, npcY + 1.9, npcZ + 0.4);
         return null;
     }
@@ -648,14 +495,13 @@ public class RaceBot {
         return l;
     }
 
-    /** Bezpośrednia interakcja z istotą (prawy klik), bez machania ręką jak przy ataku. */
     private static boolean interact(MinecraftClient mc, Entity e) {
-        if (mc.player == null || mc.interactionManager == null || e == null || e.isRemoved()) return false;
-        Vec3d hit = aimPoint(mc, e);
-        lookAt(mc.player, hit);
+        // Standardowa interakcja prawego przycisku. Celuj lekko poniżej środka (tors).
+        Vec3d hit = new Vec3d(e.getX(), e.getBoundingBox().getCenter().y - 0.28, e.getZ());
         EntityHitResult hr = new EntityHitResult(e, hit);
         ActionResult r = mc.interactionManager.interactEntityAtLocation(mc.player, e, hr, Hand.MAIN_HAND);
         if (!r.isAccepted()) r = mc.interactionManager.interactEntity(mc.player, e, Hand.MAIN_HAND);
+        // Nie wywołujemy swingHand: nie odtwarzaj animacji uderzenia mieczem.
         return r.isAccepted();
     }
 

@@ -9,3 +9,9 @@ Zmiany:
 - Zwiększono tolerancję kąta dla gazu, aby nie odcinał napędu przy próbie obrócenia się na trasę.
 
 Uwaga: kolizje i korekty serwera są zależne od mapy/serwera. Źródła nie zostały skompilowane ani przetestowane w grze.
+
+
+DODATEK SPEED BOOST:
+- AUTO ma teraz cel prędkości 1.25–1.45 bloku/tick (ok. 25–29 bloków/s w teorii), z mnożnikiem ustawienia speed.
+- Przy łagodnej trasie target jest wyższy; przy ciasnych zakrętach i bliskich ścianach nadal obniżany dla bezpieczeństwa.
+- To limit sterowania, nie gwarantowana prędkość serwerowa: fizyka/anty-cheat serwera może ją ograniczyć.
