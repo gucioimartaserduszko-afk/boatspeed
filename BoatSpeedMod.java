@@ -384,6 +384,8 @@ public class BoatSpeedMod implements ClientModInitializer {
             RaceBot.bestRaceMs = (long) Math.max(0, num(p, "bestRaceMs", RaceBot.bestRaceMs));
             RaceBot.npcName = p.getProperty("npcKeys", RaceBot.npcName).trim().toLowerCase();
             RaceBot.npcSet = Boolean.parseBoolean(p.getProperty("npcSet", "false"));
+            RaceBot.npcAimDy = num(p, "npcAimDy", 1.0);
+            RaceBot.npcEntName = p.getProperty("npcEntName", "");
             RaceBot.npcX = num(p, "npcX", 0);
             RaceBot.npcY = num(p, "npcY", 0);
             RaceBot.npcZ = num(p, "npcZ", 0);
@@ -420,6 +422,8 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("bestRaceMs", String.valueOf(RaceBot.bestRaceMs));
             p.setProperty("npcKeys", RaceBot.npcName);
             p.setProperty("npcSet", String.valueOf(RaceBot.npcSet));
+            p.setProperty("npcAimDy", String.valueOf(RaceBot.npcAimDy));
+            p.setProperty("npcEntName", RaceBot.npcEntName);
             p.setProperty("npcX", String.valueOf(RaceBot.npcX));
             p.setProperty("npcY", String.valueOf(RaceBot.npcY));
             p.setProperty("npcZ", String.valueOf(RaceBot.npcZ));
