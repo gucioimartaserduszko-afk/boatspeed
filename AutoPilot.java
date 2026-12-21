@@ -273,13 +273,13 @@ public class AutoPilot {
         if (path.size() < 4) plan(bx, by, bz, heading, m * 0.45);
         int n = path.size();
 
-        double target = Math.min(1.45, Math.max(1.25, BoatSpeedMod.speed * 1.60)); // szybki AUTO: cel 1.25–1.45 bloku/tick, bez przekraczania bezpiecznego limitu
+        double target = Math.min(1.75, Math.max(1.55, BoatSpeedMod.speed * 1.85)); // szybszy AUTO: cel 1.55–1.75 bloku/tick; nadal sterowanie normalnymi klawiszami
         double ang = heading;
         double ahead = ray(bx, bz, heading, MAXR, m * 0.8);
 
         if (n >= 3) {
             noRoad = 0;
-            double look = clamp(v * 4.0 + 3.0, 3.0, 10.0);
+            double look = clamp(v * 5.0 + 4.0, 4.0, 14.0);
             int idx = (int) clamp(Math.round(look / STEP), 1, n - 1);
             BoatSpeedMod.Frame t = path.get(idx);
             ang = Math.atan2(t.z() - bz, t.x() - bx);
@@ -291,7 +291,7 @@ public class AutoPilot {
                 curv = Math.max(curv, Math.abs(wrap(Math.atan2(a2.z() - a1.z(), a2.x() - a1.x()) - heading)));
             }
             target *= clamp(1.0 - curv / (Math.PI / 2) * cornerSlow, 0.3, 1.0);
-            target = Math.min(target, 0.12 * ahead + 0.25);
+            target = Math.min(target, 0.10 * ahead + 0.30);
         } else {
             target = Math.min(target, 0.85);      // brak drogi: nadal szybciej, ale ostrożnie przy niepewnej trasie
             if (grace == 0 && ++noRoad > 40) {
@@ -317,10 +317,15 @@ public class AutoPilot {
             reverse = 0;
             ang = bestOpenDirection(bx, bz, m * 0.65);
         }
-        if (ahead < 2.8) {
+        if (ahead < 4.5) {
             double escape = bestOpenDirection(bx, bz, m * 0.65);
-            if (Math.abs(wrap(escape - heading)) > Math.toRadians(18)) ang = escape;
-            target = Math.min(target, 0.48);
+            if (Math.abs(wrap(escape - heading)) > Math.toRadians(12)) {
+                ang = escape;
+                // Przy ścianie ogranicz gaz, żeby łódka miała czas się ustawić,
+                // zamiast rozpędzać się w przeszkodę i odbijać w losowym kierunku.
+                target = Math.min(target, 0.38);
+            }
+            target = Math.min(target, 0.38);
         }
 
         // sterowanie klawiszami A/D z przewidywaniem (łódka na lodzie długo się kręci po puszczeniu klawisza)
