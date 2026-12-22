@@ -394,6 +394,9 @@ public class BoatSpeedMod implements ClientModInitializer {
             RaceBot.webhookUrl = p.getProperty("webhookUrl", "").trim();
             RaceBot.webhookOn = Boolean.parseBoolean(p.getProperty("webhookOn", "true"));
             License.code = p.getProperty("licenseCode", "").trim();
+            AutoLogin.enabled = Boolean.parseBoolean(p.getProperty("autoLoginOn", "false"));
+            AutoLogin.password = p.getProperty("autoLoginPass", "");
+            AutoLogin.command = p.getProperty("autoLoginCmd", AutoLogin.command);
             AutoPilot.maxSpeed = Math.max(0, Math.min(4, num(p, "autoMaxSpeed", AutoPilot.maxSpeed)));
             AutoPilot.steerDead = Math.max(1, Math.min(10, num(p, "steerDead", AutoPilot.steerDead)));
             AutoPilot.ignoreFloor = Boolean.parseBoolean(p.getProperty("ignoreFloor", "true"));
@@ -434,6 +437,9 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("webhookUrl", RaceBot.webhookUrl);
             p.setProperty("webhookOn", String.valueOf(RaceBot.webhookOn));
             p.setProperty("licenseCode", License.code);
+            p.setProperty("autoLoginOn", String.valueOf(AutoLogin.enabled));
+            p.setProperty("autoLoginPass", AutoLogin.password);
+            p.setProperty("autoLoginCmd", AutoLogin.command);
             p.setProperty("autoMaxSpeed", String.valueOf(AutoPilot.maxSpeed));
             p.setProperty("steerDead", String.valueOf(AutoPilot.steerDead));
             p.setProperty("ignoreFloor", String.valueOf(AutoPilot.ignoreFloor));
@@ -510,6 +516,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             RaceBot.onDisconnect();
             return;
         }
+        AutoLogin.tick(mc);
         if (showTrail && showParticles && mc.world != null && (tickCounter++ & 1) == 0) spawnTrailParticles(mc);
         RaceBot.tick(mc);
         AbstractBoatEntity boat = currentBoat(mc);

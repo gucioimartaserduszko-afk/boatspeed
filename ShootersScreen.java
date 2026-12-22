@@ -46,7 +46,8 @@ public class ShootersScreen extends Screen {
     private String renameBuf = "";
     private Card dragCard = null;
     private boolean webEdit = false;
-    private int editWhich = 1; // 1 = webhook, 2 = kod licencji
+    private int editWhich = 1; // 1 = webhook, 2 = kod licencji, 3 = hasło auto-login
+    private boolean showPass = false;
     private String webBuf = "";
     private int cardH = 44, cardGap = 6;
 
@@ -746,7 +747,10 @@ public class ShootersScreen extends Screen {
     }
 
     private void commitWeb() {
-        if (webEdit && editWhich == 2) {
+        if (webEdit && editWhich == 3) {
+            AutoLogin.password = webBuf;
+            BoatSpeedMod.saveSettings();
+        } else if (webEdit && editWhich == 2) {
             License.setCode(webBuf);
         } else if (webEdit) {
             RaceBot.webhookUrl = webBuf.trim();
@@ -797,10 +801,69 @@ public class ShootersScreen extends Screen {
         text(c, fit(hint, w), x, y + 33, cDim);
         text(c, fit("Licencja jest przypisana do jednego konta Minecraft. Aby ją dostać,", w), x, y + 50, cDim);
         text(c, fit("kliknij Kopiuj ID i wyślij swoje ID właścicielowi moda.", w), x, y + 62, cDim);
+        renderAutoLogin(c, mx, my);
+    }
+
+    private int alY() { return licBoxY() + 70; }
+
+    private void renderAutoLogin(DrawContext c, int mx, int my) {
+        int x = licX(), w = licW(), y = alY();
+        rr(c, x, y, w, 22, 5, cLine);
+        text(c, "Auto-login (tylko Twoje konto, zostaje lokalnie)", x + 8, y + 7, cDim);
+
+        int ty = y + 30;
+        rr(c, x, ty, w, 28, 6, cCard);
+        text(c, "Włączony", x + 9, ty + 9, cText);
+        drawSwitch(c, x + w - 9 - 28, ty + 7, AutoLogin.enabled);
+
+        int py2 = ty + 36;
+        bordered(c, x, py2, w - 36, 28, 6, cInput, (webEdit && editWhich == 3) ? acc : cLine);
+        String val = (webEdit && editWhich == 3) ? webBuf : AutoLogin.password;
+        String shown = showPass || (webEdit && editWhich == 3) ? val : "*".repeat(val.length());
+        if (val.isEmpty()) {
+            text(c, "Hasło do /login (nigdzie nie wysyłane)", x + 9, py2 + 10, cDim);
+        } else {
+            while (tw(shown) > w - 50) shown = shown.substring(1);
+            text(c, shown, x + 9, py2 + 10, cText);
+            if (webEdit && editWhich == 3 && (System.currentTimeMillis() / 500) % 2 == 0) {
+                int cxp = x + 9 + tw(shown);
+                c.fill(cxp, py2 + 7, cxp + 1, py2 + 21, cHi);
+            }
+        }
+        int ex = x + w - 32;
+        rr(c, ex, py2, 32, 28, 6, in(mx, my, ex, py2, 32, 28) ? cSel : cBtn);
+        textC(c, showPass ? "ukr" : "pokaż", ex + 16, py2 + 10, cText);
+        text(c, "Wysyła raz, kilka sekund po wejściu na serwer. Hasło zapisuje się tylko", x, py2 + 36, cDim);
+        text(c, "w Twoim config/boatspeed-settings.properties - nie w licencji ani webhooku.", x, py2 + 48, cDim);
+    }
+
+    private boolean clickAutoLogin(double mx, double my) {
+        int x = licX(), w = licW(), y = alY();
+        int ty = y + 30;
+        if (in(mx, my, x, ty, w, 28)) {
+            AutoLogin.enabled = !AutoLogin.enabled;
+            BoatSpeedMod.saveSettings();
+            return true;
+        }
+        int py2 = ty + 36, ex = x + w - 32;
+        if (in(mx, my, ex, py2, 32, 28)) {
+            showPass = !showPass;
+            return true;
+        }
+        if (in(mx, my, x, py2, w - 36, 28)) {
+            if (!webEdit) {
+                webEdit = true;
+                editWhich = 3;
+                webBuf = AutoLogin.password;
+            }
+            return true;
+        }
+        return false;
     }
 
     private boolean clickLicense(double mx, double my) {
         int x = licX(), w = licW();
+        if (clickAutoLogin(mx, my)) return true;
         if (in(mx, my, x + w - 92, cy() + 84, 82, 18)) {
             if (client != null) client.keyboard.setClipboard(License.accountId());
             BoatSpeedMod.log("Skopiowano ID konta");
@@ -945,7 +1008,8 @@ public class ShootersScreen extends Screen {
         layout();
         double mx = mxRaw / sc(), my = myRaw / sc();
         if (webEdit && !((page == 0 && feat == 1 && in(mx, my, webX(), webY(), webW(), 28))
-                || (page == 5 && in(mx, my, licX(), licBoxY(), licW(), 28)))) commitWeb();
+                || (page == 5 && in(mx, my, licX(), licBoxY(), licW(), 28))
+                || (page == 5 && in(mx, my, licX(), alY() + 66, licW() - 36, 28)))) commitWeb();
 
         if (renameIdx >= 0) {
             int r = renameIdx - cfgScroll;
@@ -1088,7 +1152,8 @@ public class ShootersScreen extends Screen {
     @Override
     public boolean charTyped(char chr, int modifiers) {
         if (webEdit) {
-            if (chr >= 32 && chr != 127 && webBuf.length() < 400) webBuf += chr;
+            int max = editWhich == 3 ? 64 : 400;
+            if (chr >= 32 && chr != 127 && webBuf.length() < max) webBuf += chr;
             return true;
         }
         if (renameIdx >= 0) {
