@@ -27,6 +27,8 @@ public class AutoPilot {
     public static double cornerSlow = 0.45; // jak mocno zwalniać w zakrętach (0-1)
     public static double maxSpeed = 4.0;    // limit prędkości w b/tick (0-4); 4 = tyle, ile pozwala fizyka łódki
     public static int bumps = 0;            // ile razy uderzyliśmy w ścianę
+    public static boolean autoPowerup = true; // sam używa zebranego power-upu (Shift), gdy coś masz
+    private static int powerupCd = 0;
     public static double wallMargin = 0.85; // odstęp od ściany (bloki)
     public static double steerDead = 3.0;   // martwa strefa skrętu (stopnie) - większa = spokojniej
     public static boolean ignoreFloor = true; // nie sprawdzaj podłoża (woda/szkło/lód - liczą się tylko ściany)
@@ -216,7 +218,7 @@ public class AutoPilot {
         path.clear();
         path.add(new BoatSpeedMod.Frame(bx, by, bz, 0f));
         double x = bx, z = bz, a = a0;
-        double fan = Math.toRadians(10);
+        double fan = Math.toRadians(6);
         for (int s = 0; s < STEPS; s++) {
             double bestScore = -1e9, bestAng = a;
             for (int k = -5; k <= 5; k++) {
@@ -328,7 +330,9 @@ public class AutoPilot {
             if (Math.abs(wrap(vh - heading)) < Math.toRadians(70)) planHeading = vh;
         }
 
-        double m = clamp(wallMargin + 0.22 + v * 0.35, 1.1, 2.4); // im szybciej, tym większy zapas od ściany (dryf) // większy margines na szerokość łódki i prędkość
+        // im szybciej, tym większy zapas od ściany (przy uderzeniach w ostatnim czasie - jeszcze większy, dopóki się nie uspokoi)
+        double bumpPad = Math.min(0.6, bumps * 0.06);
+        double m = clamp(wallMargin + 0.30 + v * 0.55 + bumpPad, 1.2, 3.0);
         plan(bx, by, bz, planHeading, m);
         if (path.size() < 4) plan(bx, by, bz, planHeading, m * 0.6);
         if (path.size() < 4) plan(bx, by, bz, planHeading, m * 0.45);
@@ -336,11 +340,11 @@ public class AutoPilot {
 
         double target = maxSpeed;      // tu: maksymalna prędkość, reszta to fizyka łódki
         double ang = heading;
-        double ahead = ray(bx, bz, planHeading, MAXR, m * 0.9);
+        double ahead = ray(bx, bz, planHeading, MAXR, m);
 
         if (n >= 3) {
             noRoad = 0;
-            double look = clamp(v * 4.0 + 3.0, 3.0, 10.0);
+            double look = clamp(v * 6.0 + 3.0, 4.0, 16.0); // dalej patrzymy przy wyższej prędkości
             int idx = (int) clamp(Math.round(look / STEP), 1, n - 1);
             BoatSpeedMod.Frame t = path.get(idx);
             ang = Math.atan2(t.z() - bz, t.x() - bx);
@@ -354,7 +358,7 @@ public class AutoPilot {
             target *= clamp(1.0 - curv / (Math.PI / 2) * 0.5 * cornerSlow, 0.5, 1.0);
             // maks. prędkość w zakręcie ~ sqrt(przyspieszenie_boczne * promień); tarcie lodu ~2% na blok, więc
             // prędkość teraz może być wyższa o exp(0.02 * odległość do zakrętu)
-            double aLat = 0.05 - 0.035 * cornerSlow;
+            double aLat = 0.045 - 0.032 * cornerSlow; // ile bocznego przyspieszenia wolno użyć w zakręcie (mniej = ostrożniej, mniej odbić)
             double distAlong = 0;
             double vlim = target;
             for (int i = 1; i + 2 < n; i++) {
@@ -369,7 +373,7 @@ public class AutoPilot {
                 vlim = Math.min(vlim, vc * Math.exp(0.02 * distAlong));
             }
             target = vlim;
-            if (ahead < 6.0) target = Math.min(target, 0.3 * Math.exp(0.02 * ahead) + 0.05);
+            if (ahead < 9.0) target = Math.min(target, 0.26 * Math.exp(0.028 * ahead) + 0.04); // hamuj wcześniej i mocniej przed ścianą
         } else {
             target = Math.min(target, 0.5);      // brak drogi: jedź prosto powoli, nie rzucaj się
             if (grace == 0 && ++noRoad > 40) {
@@ -404,7 +408,8 @@ public class AutoPilot {
         float rate = MathHelper.wrapDegrees(yaw - lastYaw);
         lastYaw = yaw;
         float pred = err - rate * Math.abs(rate) / 2.0f;
-        boolean left = pred < -steerDead, right = pred > steerDead;
+        double dz2 = clamp(steerDead * (1.0 - 0.4 * Math.min(1.0, v)), steerDead * 0.5, steerDead); // przy większej prędkości mniejsza martwa strefa - szybsza korekta
+        boolean left = pred < -dz2, right = pred > dz2;
         // Nie używamy cofania: unikamy gwałtownych zmian kierunku i reverse.
         if (fwd) fwd = v < target && Math.abs(err) < 80f;
 
@@ -428,12 +433,18 @@ public class AutoPilot {
 
         // Awaryjne odciążenie skrętu przy ścianie: kieruj ku większej wolnej przestrzeni,
         // ale nie odwracaj ruchu. Powolne przejście ogranicza odbijanie na ciasnych zakrętach.
-        if (ahead < 2.8 && n < 4) {
+        if (ahead < 3.6 && n < 4) {
             ang = bestOpenDirection(bx, bz, m * 0.75);
             float safeErr = MathHelper.wrapDegrees((float) (Math.toDegrees(ang) - 90.0 - yaw));
             left = safeErr < -steerDead;
             right = safeErr > steerDead;
             fwd = v < Math.min(target, 0.16);
+        }
+        if (autoPowerup) {
+            if (powerupCd > 0) powerupCd--;
+            boolean usePowerup = powerupCd == 0 && Math.abs(err) < 25f && v > 0.3;
+            mc.options.sneakKey.setPressed(usePowerup);
+            if (usePowerup) powerupCd = 10; // 0,5 s - tyle starcza na wysłanie "użyj power-upu", bez trzymania Shift bez przerwy
         }
         apply(mc, fwd, back, left, right);
     }
