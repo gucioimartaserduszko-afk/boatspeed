@@ -102,6 +102,7 @@ public class BoatSpeedMod implements ClientModInitializer {
         cfgFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-configs.dat");
         setFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-settings.properties");
         loadSettings();
+        License.refreshRevocations();
         loadConfigs();
         if (!configs.isEmpty()) selectConfig(configs.size() - 1);
         ClientLifecycleEvents.CLIENT_STOPPING.register(c -> {
@@ -327,6 +328,7 @@ public class BoatSpeedMod implements ClientModInitializer {
             msg(mc, "Najpierw wsiądź do łódki");
             return;
         }
+        if (!License.require(mc)) return;
         AutoPilot.stop(MinecraftClient.getInstance(), null);
         if (recording) {
             stopRecording(mc);
@@ -372,7 +374,6 @@ public class BoatSpeedMod implements ClientModInitializer {
             showParticles = Boolean.parseBoolean(p.getProperty("showParticles", String.valueOf(showParticles)));
             AutoPilot.maxTurnDeg = Math.max(6, Math.min(30, num(p, "autoTurn", AutoPilot.maxTurnDeg)));
             AutoPilot.wallMargin = Math.max(0.5, Math.min(1.6, num(p, "autoMargin", AutoPilot.wallMargin)));
-            AutoPilot.speedTicks = (int) Math.max(0, Math.min(4, num(p, "autoSpeedTicks", AutoPilot.speedTicks)));
             uiAccent = (int) Math.max(0, Math.min(5, num(p, "uiAccent", uiAccent)));
             uiOpacity = Math.max(0.2, Math.min(1.0, num(p, "uiOpacity", uiOpacity)));
             uiScale = Math.max(0.7, Math.min(1.6, num(p, "uiScale", uiScale)));
@@ -385,11 +386,15 @@ public class BoatSpeedMod implements ClientModInitializer {
             RaceBot.bestRaceMs = (long) Math.max(0, num(p, "bestRaceMs", RaceBot.bestRaceMs));
             RaceBot.npcName = p.getProperty("npcKeys", RaceBot.npcName).trim().toLowerCase();
             RaceBot.npcSet = Boolean.parseBoolean(p.getProperty("npcSet", "false"));
+            RaceBot.npcAimDy = num(p, "npcAimDy", 1.0);
+            RaceBot.npcEntName = p.getProperty("npcEntName", "");
             RaceBot.npcX = num(p, "npcX", 0);
             RaceBot.npcY = num(p, "npcY", 0);
             RaceBot.npcZ = num(p, "npcZ", 0);
             RaceBot.webhookUrl = p.getProperty("webhookUrl", "").trim();
             RaceBot.webhookOn = Boolean.parseBoolean(p.getProperty("webhookOn", "true"));
+            License.code = p.getProperty("licenseCode", "").trim();
+            AutoPilot.maxSpeed = Math.max(0, Math.min(4, num(p, "autoMaxSpeed", AutoPilot.maxSpeed)));
             AutoPilot.steerDead = Math.max(1, Math.min(10, num(p, "steerDead", AutoPilot.steerDead)));
             AutoPilot.ignoreFloor = Boolean.parseBoolean(p.getProperty("ignoreFloor", "true"));
             RaceBot.sockKey = p.getProperty("sockKey", RaceBot.sockKey).trim().toLowerCase();
@@ -409,7 +414,6 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("showParticles", String.valueOf(showParticles));
             p.setProperty("autoTurn", String.valueOf(AutoPilot.maxTurnDeg));
             p.setProperty("autoMargin", String.valueOf(AutoPilot.wallMargin));
-            p.setProperty("autoSpeedTicks", String.valueOf(AutoPilot.speedTicks));
             p.setProperty("uiAccent", String.valueOf(uiAccent));
             p.setProperty("uiOpacity", String.valueOf(uiOpacity));
             p.setProperty("uiScale", String.valueOf(uiScale));
@@ -422,11 +426,15 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("bestRaceMs", String.valueOf(RaceBot.bestRaceMs));
             p.setProperty("npcKeys", RaceBot.npcName);
             p.setProperty("npcSet", String.valueOf(RaceBot.npcSet));
+            p.setProperty("npcAimDy", String.valueOf(RaceBot.npcAimDy));
+            p.setProperty("npcEntName", RaceBot.npcEntName);
             p.setProperty("npcX", String.valueOf(RaceBot.npcX));
             p.setProperty("npcY", String.valueOf(RaceBot.npcY));
             p.setProperty("npcZ", String.valueOf(RaceBot.npcZ));
             p.setProperty("webhookUrl", RaceBot.webhookUrl);
             p.setProperty("webhookOn", String.valueOf(RaceBot.webhookOn));
+            p.setProperty("licenseCode", License.code);
+            p.setProperty("autoMaxSpeed", String.valueOf(AutoPilot.maxSpeed));
             p.setProperty("steerDead", String.valueOf(AutoPilot.steerDead));
             p.setProperty("ignoreFloor", String.valueOf(AutoPilot.ignoreFloor));
             p.setProperty("sockKey", RaceBot.sockKey);

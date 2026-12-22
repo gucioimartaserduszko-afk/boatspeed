@@ -28,6 +28,9 @@ public class RaceHud {
     private static boolean moving = false, away = false, inContact = false;
     private static long startNanos = 0;
     private static double baseDist, lap1Len, myDist, startX, startZ, lastBx, lastBz, speedBs, nearest = -1, lead = Double.NaN;
+    /** Średni kierunek jazdy pobliskich rywali (do wykrycia, że jedziemy pod prąd). */
+    public static int rivalCnt = 0;
+    public static double rivalAng = Double.NaN;
     private static int lapsDone = 0, contacts = 0, rank = 1;
 
     public static void startRace(MinecraftClient mc) {
@@ -63,9 +66,13 @@ public class RaceHud {
         AbstractBoatEntity mine = mc.player.getVehicle() instanceof AbstractBoatEntity b ? b : null;
         if (!(racing || RaceBot.enabled || mine != null)) {
             if (!racers.isEmpty()) racers.clear();
+            rivalCnt = 0;
+            rivalAng = Double.NaN;
             return;
         }
         nearest = -1;
+        double rsx = 0, rsz = 0;
+        int rcnt = 0;
         for (Entity e : mc.world.getEntities()) {
             if (!(e instanceof AbstractBoatEntity boat)) continue;
             boolean hasPlayer = false;
@@ -85,6 +92,11 @@ public class RaceHud {
             }
             double d = Math.hypot(boat.getX() - r.lx, boat.getZ() - r.lz);
             if (d < 6.0) r.dist += d;
+            if (mine != null && boat != mine && d > 0.3 && d < 6.0 && boat.distanceTo(mine) < 70) {
+                rsx += (boat.getX() - r.lx) / d;
+                rsz += (boat.getZ() - r.lz) / d;
+                rcnt++;
+            }
             r.lx = boat.getX();
             r.lz = boat.getZ();
             r.seen = tickNo;
@@ -95,6 +107,8 @@ public class RaceHud {
         }
         final int now = tickNo;
         racers.values().removeIf(r -> now - r.seen > 100);
+        rivalCnt = rcnt;
+        rivalAng = (rcnt >= 2 && Math.hypot(rsx, rsz) > 0.6 * rcnt) ? Math.atan2(rsz, rsx) : Double.NaN;
 
         if (mine == null) {
             speedBs *= 0.9;

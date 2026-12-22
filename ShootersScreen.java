@@ -23,7 +23,7 @@ public class ShootersScreen extends Screen {
     private static final String[] ACC_NAMES = {"Turkus", "Fiolet", "Czerwień", "Niebieski", "Pomarańcz", "Różowy"};
 
     private static final int SW = 100, HH = 38, LW = 146, ROW = 28;
-    private static final String[] NAV = {"Przedmioty", "Ustawienia", "Historia", "Configi", "Motywy"};
+    private static final String[] NAV = {"Przedmioty", "Ustawienia", "Historia", "Configi", "Motywy", "Licencja"};
     private static final String[] FEAT = {"Full auto", "Webhook", "AUTO", "Boat Speed", "Noclip", "Trail", "Follow", "Nagrywanie"};
     private static final String[] DESC = {
             "Sam idzie do NPC Wyścigi łódek, jedzie 3 okrążenia i tak w kółko.",
@@ -46,6 +46,7 @@ public class ShootersScreen extends Screen {
     private String renameBuf = "";
     private Card dragCard = null;
     private boolean webEdit = false;
+    private int editWhich = 1; // 1 = webhook, 2 = kod licencji
     private String webBuf = "";
     private int cardH = 44, cardGap = 6;
 
@@ -267,6 +268,15 @@ public class ShootersScreen extends Screen {
         c.fill(x + 8, y + 2, x + 9, y + 9, col);
     }
 
+    private void iconKey(DrawContext c, int x, int y, int col) {
+        c.fill(x, y + 1, x + 5, y + 2, col);
+        c.fill(x, y + 5, x + 5, y + 6, col);
+        c.fill(x, y + 1, x + 1, y + 6, col);
+        c.fill(x + 4, y + 1, x + 5, y + 6, col);
+        c.fill(x + 5, y + 3, x + 9, y + 4, col);
+        c.fill(x + 7, y + 4, x + 8, y + 6, col);
+    }
+
     private void iconTheme(DrawContext c, int x, int y, int col) {
         c.fill(x, y, x + 4, y + 4, col);
         c.fill(x + 5, y, x + 9, y + 4, col);
@@ -364,13 +374,13 @@ public class ShootersScreen extends Screen {
                 case 0 -> {
                     l.add(toggle("Full auto", () -> RaceBot.enabled ? RaceBot.status : "do NPC i w kółko",
                             () -> RaceBot.enabled, v -> { if (v != RaceBot.enabled) RaceBot.toggle(); }));
+                    l.add(slider("Prędkość (b/tick)", () -> AutoPilot.maxSpeed, v -> AutoPilot.maxSpeed = v, 0, 4, 0.1,
+                            () -> AutoPilot.maxSpeed >= 3.95 ? "bez limitu" : String.format("%.1f", AutoPilot.maxSpeed)));
                     l.add(stepper("Limit skarpet", () -> String.valueOf(RaceBot.sockLimit),
                             () -> RaceBot.sockLimit = Math.max(50, RaceBot.sockLimit - 50),
                             () -> RaceBot.sockLimit = Math.min(5000, RaceBot.sockLimit + 50)));
-                    l.add(info("Skarpety", () -> RaceBot.sockCollected + " / " + RaceBot.sockLimit
-                            + "   (w EQ " + RaceBot.sockInEq + ")"));
-                    l.add(info("Wyścigi", () -> RaceBot.racesDone + "   rekord "
-                            + (RaceBot.bestRaceMs > 0 ? RaceHud.fmt(RaceBot.bestRaceMs) : "—")));
+                    l.add(info("Skarpety i wyścigi", () -> RaceBot.sockCollected + " / " + RaceBot.sockLimit
+                            + "  (EQ " + RaceBot.sockInEq + ")  wyścigi " + RaceBot.racesDone));
                     l.add(toggle("Ustaw NPC", () -> RaceBot.npcSet ? "zapisany" : "stań przy NPC i kliknij",
                             () -> false, v -> RaceBot.setNpc(net.minecraft.client.MinecraftClient.getInstance())));
                     l.add(toggle("Reset licznika", () -> "zeruje skarpety i wyścigi", () -> false,
@@ -388,9 +398,8 @@ public class ShootersScreen extends Screen {
                 case 2 -> {
                     l.add(toggle("Włączony", () -> AutoPilot.active ? "jedzie sam" : "S = hamulec",
                             () -> AutoPilot.active, v -> { if (v != AutoPilot.active) AutoPilot.toggle(); }));
-                    l.add(slider("Prędkość maks.", () -> BoatSpeedMod.speed, v -> BoatSpeedMod.speed = v,
-                            BoatSpeedMod.MIN_SPEED, BoatSpeedMod.MAX_SPEED, 0.05,
-                            () -> String.format("%.2f b/tick", BoatSpeedMod.speed)));
+                    l.add(slider("Prędkość (b/tick)", () -> AutoPilot.maxSpeed, v -> AutoPilot.maxSpeed = v, 0, 4, 0.1,
+                            () -> AutoPilot.maxSpeed >= 3.95 ? "bez limitu" : String.format("%.1f", AutoPilot.maxSpeed)));
                     l.add(slider("Martwa strefa skrętu", () -> AutoPilot.steerDead, v -> AutoPilot.steerDead = v, 1, 10, 1,
                             () -> String.format("%.0f°", AutoPilot.steerDead)));
                     l.add(slider("Zwalnianie w zakrętach", () -> AutoPilot.cornerSlow, v -> AutoPilot.cornerSlow = v,
@@ -583,7 +592,8 @@ public class ShootersScreen extends Screen {
             case 1 -> renderSettings(c, mx, my);
             case 2 -> renderHistory(c, mx, my);
             case 3 -> renderConfigs(c, mx, my);
-            default -> renderThemes(c, mx, my);
+            case 4 -> renderThemes(c, mx, my);
+            default -> renderLicense(c, mx, my);
         }
 
         int fy = y0 + H - 15;
@@ -642,7 +652,8 @@ public class ShootersScreen extends Screen {
                 case 1 -> iconGear(c, ix + 8, iy + 8, col);
                 case 2 -> iconClock(c, ix + 8, iy + 8, col);
                 case 3 -> iconFolder(c, ix + 8, iy + 8, col);
-                default -> iconTheme(c, ix + 8, iy + 8, col);
+                case 4 -> iconTheme(c, ix + 8, iy + 8, col);
+                default -> iconKey(c, ix + 8, iy + 8, col);
             }
             text(c, NAV[i], ix + 23, iy + 8, col);
         }
@@ -735,12 +746,75 @@ public class ShootersScreen extends Screen {
     }
 
     private void commitWeb() {
-        if (webEdit) {
+        if (webEdit && editWhich == 2) {
+            License.setCode(webBuf);
+        } else if (webEdit) {
             RaceBot.webhookUrl = webBuf.trim();
             BoatSpeedMod.saveSettings();
             if (!RaceBot.webhookUrl.isEmpty() && !Webhook.valid(RaceBot.webhookUrl)) BoatSpeedMod.log("Webhook: to nie jest adres webhooka Discorda");
         }
         webEdit = false;
+    }
+
+    // --- Licencja ---
+
+    private int licX() { return cx() + 8; }
+    private int licW() { return cw() - 16; }
+    private int licBoxY() { return cy() + 130; }
+
+    private void renderLicense(DrawContext c, int mx, int my) {
+        int x = licX(), w = licW();
+        boolean valid = License.isValid();
+        text(c, "Licencja", x, cy() + 8, cHi);
+        text(c, fit(License.statusText(), w), x, cy() + 20, !License.protectionOn() ? cDim : (valid ? cGreen : cRed));
+
+        rr(c, x, cy() + 38, w, 72, 6, cCard);
+        text(c, "Konto", x + 10, cy() + 46, cDim);
+        text(c, fit(License.accountName(), w - 120), x + 10, cy() + 58, cText);
+        text(c, "ID konta (to wyślij właścicielowi moda)", x + 10, cy() + 74, cDim);
+        text(c, fit(License.accountId().isEmpty() ? "niedostępne (konto offline)" : License.accountId(), w - 120), x + 10, cy() + 86, cText);
+        int bx = x + w - 92, by = cy() + 84;
+        rr(c, bx, by, 82, 18, 5, in(mx, my, bx, by, 82, 18) ? cSel : cBtn);
+        textC(c, "Kopiuj ID", bx + 41, by + 4, cText);
+
+        text(c, "Kod licencji", x, cy() + 118, cDim);
+        int y = licBoxY();
+        bordered(c, x, y, w, 28, 6, cInput, (webEdit && editWhich == 2) ? acc : cLine);
+        String val = (webEdit && editWhich == 2) ? webBuf : License.code;
+        if (val.isEmpty()) {
+            text(c, "Kliknij i wklej kod licencji (Ctrl+V)", x + 9, y + 10, cDim);
+        } else {
+            String shown = val;
+            while (shown.length() > 1 && tw(shown) > w - 22) shown = shown.substring(1);
+            if (shown.length() < val.length()) shown = ".." + shown.substring(Math.min(2, shown.length()));
+            text(c, shown, x + 9, y + 10, cText);
+            if (webEdit && editWhich == 2 && (System.currentTimeMillis() / 500) % 2 == 0) {
+                int cxp = x + 9 + tw(shown);
+                c.fill(cxp, y + 7, cxp + 1, y + 21, cHi);
+            }
+        }
+        String hint = webEdit && editWhich == 2 ? "Enter = zapisz   Esc = anuluj   Ctrl+Backspace = wyczyść" : "Kod zapisuje się po Enter.";
+        text(c, fit(hint, w), x, y + 33, cDim);
+        text(c, fit("Licencja jest przypisana do jednego konta Minecraft. Aby ją dostać,", w), x, y + 50, cDim);
+        text(c, fit("kliknij Kopiuj ID i wyślij swoje ID właścicielowi moda.", w), x, y + 62, cDim);
+    }
+
+    private boolean clickLicense(double mx, double my) {
+        int x = licX(), w = licW();
+        if (in(mx, my, x + w - 92, cy() + 84, 82, 18)) {
+            if (client != null) client.keyboard.setClipboard(License.accountId());
+            BoatSpeedMod.log("Skopiowano ID konta");
+            return true;
+        }
+        if (in(mx, my, x, licBoxY(), w, 28)) {
+            if (!webEdit) {
+                webEdit = true;
+                editWhich = 2;
+                webBuf = License.code;
+            }
+            return true;
+        }
+        return false;
     }
 
     // --- Ustawienia ---
@@ -870,7 +944,8 @@ public class ShootersScreen extends Screen {
         if (button != 0) return super.mouseClicked(mxRaw, myRaw, button);
         layout();
         double mx = mxRaw / sc(), my = myRaw / sc();
-        if (webEdit && !(page == 0 && feat == 1 && in(mx, my, webX(), webY(), webW(), 28))) commitWeb();
+        if (webEdit && !((page == 0 && feat == 1 && in(mx, my, webX(), webY(), webW(), 28))
+                || (page == 5 && in(mx, my, licX(), licBoxY(), licW(), 28)))) commitWeb();
 
         if (renameIdx >= 0) {
             int r = renameIdx - cfgScroll;
@@ -919,6 +994,7 @@ public class ShootersScreen extends Screen {
                 if (feat == 1 && in(mx, my, webX(), webY(), webW(), 28)) {
                     if (!webEdit) {
                         webEdit = true;
+                        editWhich = 1;
                         webBuf = RaceBot.webhookUrl;
                     }
                     return true;
@@ -938,8 +1014,11 @@ public class ShootersScreen extends Screen {
             case 3 -> {
                 if (clickConfigs(mx, my)) return true;
             }
-            default -> {
+            case 4 -> {
                 if (clickThemes(mx, my)) return true;
+            }
+            default -> {
+                if (clickLicense(mx, my)) return true;
             }
         }
         return super.mouseClicked(mxRaw, myRaw, button);
