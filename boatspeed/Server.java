@@ -100,7 +100,7 @@ public class Server {
     }
     private static void cors(HttpExchange ex) {
         Headers h = ex.getResponseHeaders();
-        h.set("Access-Control-Allow-Origin", "http://localhost:8765");
+        h.set("Access-Control-Allow-Origin", "*");
         h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         h.set("Access-Control-Allow-Headers", "Content-Type, X-Autorynek-Token");
     }
