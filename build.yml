@@ -1,7 +1,8 @@
-name: Build AUTORYNEK
+name: build
 on:
   push:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,11 +13,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build mod
-        working-directory: mod
-        run: gradle --no-daemon build
-      - name: Upload JAR
-        uses: actions/upload-artifact@v4
         with:
-          name: AUTORYNEK-jar
-          path: mod/build/libs/*.jar
+          gradle-version: '8.12'
+      - run: gradle build --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kto-ukradl-hud
+          path: build/libs/*.jar
