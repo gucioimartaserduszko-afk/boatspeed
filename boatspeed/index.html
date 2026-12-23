@@ -20,7 +20,7 @@ h1{font-size:22px;margin:0}small{color:#aab5c2}.wrap{max-width:1100px;margin:22p
 <script>
 async function refresh(){
  try{
-  const res=await fetch('http://localhost:8765/entries',{cache:'no-store'});
+  const res=await fetch('/entries',{cache:'no-store'});
   if(!res.ok)throw new Error('HTTP '+res.status);
   const entries=await res.json(), grouped={};
   for(const e of entries){(grouped[e.nick] ||= []).push(e);}
