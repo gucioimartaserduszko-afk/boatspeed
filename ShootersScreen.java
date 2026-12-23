@@ -403,12 +403,23 @@ public class ShootersScreen extends Screen {
                             () -> AutoPilot.maxSpeed >= 3.95 ? "bez limitu" : String.format("%.1f", AutoPilot.maxSpeed)));
                     l.add(slider("Martwa strefa skrętu", () -> AutoPilot.steerDead, v -> AutoPilot.steerDead = v, 1, 10, 1,
                             () -> String.format("%.0f°", AutoPilot.steerDead)));
+                    l.add(slider("Czułość sterowania (P)", () -> AutoPilot.pidP, v -> AutoPilot.pidP = v, 0.3, 2.0, 0.05,
+                            () -> String.format("%.2f", AutoPilot.pidP)));
+                    l.add(slider("Tłumienie sterowania (D)", () -> AutoPilot.pidD, v -> AutoPilot.pidD = v, 0, 1.0, 0.05,
+                            () -> String.format("%.2f", AutoPilot.pidD)));
+                    l.add(slider("Wyprzedzanie (bl.)", () -> AutoPilot.overtake, v -> AutoPilot.overtake = v, 0, 2.0, 0.1,
+                            () -> String.format("%.1f", AutoPilot.overtake)));
                     l.add(slider("Zwalnianie w zakrętach", () -> AutoPilot.cornerSlow, v -> AutoPilot.cornerSlow = v,
                             0, 1, 0.05, () -> String.format("%.0f%%", AutoPilot.cornerSlow * 100)));
                     l.add(slider("Odstęp od ściany", () -> AutoPilot.wallMargin, v -> AutoPilot.wallMargin = v,
                             0.5, 1.6, 0.05, () -> String.format("%.2f bl.", AutoPilot.wallMargin)));
                     l.add(toggle("Sprawdzaj podłoże", () -> "wyłącz na wodzie/szkle", () -> !AutoPilot.ignoreFloor,
                             v -> AutoPilot.ignoreFloor = !v));
+                    l.add(toggle("Tryb turbo (eksperymentalny)", () -> AutoPilot.turbo
+                                    ? "jedzie szybciej, ryzyko cofania" : "wyłączony - legit, bez ryzyka",
+                            () -> AutoPilot.turbo, v -> AutoPilot.turbo = v));
+                    l.add(slider("Rozpędzanie turbo", () -> AutoPilot.turboAccel, v -> AutoPilot.turboAccel = v,
+                            0.05, 0.4, 0.01, () -> String.format("%.2f", AutoPilot.turboAccel)));
                 }
                 case 3 -> {
                     l.add(toggle("Włączony", () -> "przytrzymaj W", () -> BoatSpeedMod.speedEnabled,

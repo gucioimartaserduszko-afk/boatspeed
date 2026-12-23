@@ -24,10 +24,22 @@ public class AutoPilot {
     public static boolean active = false;
     public static double curSpeed = 0;
     public static double maxTurnDeg = 14;   // (zachowane w zapisie ustawień; sterowanie idzie klawiszami)
+    public static double pidP = 1.0;        // sterowanie PD: jak mocno reagować na błąd kierunku
+    public static double pidD = 0.35;       // sterowanie PD: jak mocno tłumić na podstawie mierzonej prędkości skrętu
+    public static double overtake = 0.9;    // o ile (bl.) zjechać w bok, gdy rywal jest tuż przed nami
     public static double cornerSlow = 0.45; // jak mocno zwalniać w zakrętach (0-1)
     public static double maxSpeed = 4.0;    // limit prędkości w b/tick (0-4); 4 = tyle, ile pozwala fizyka łódki
     public static int bumps = 0;            // ile razy uderzyliśmy w ścianę
     public static boolean autoPowerup = true; // sam używa zebranego power-upu (Shift), gdy coś masz
+
+    /**
+     * TRYB TURBO (eksperymentalny, domyślnie wyłączony): zamiast naciskać W/A/D, ustawia prędkość łódki
+     * wprost, jak w starych wersjach moda. Jedzie szybciej niż pozwala fizyka W trzymanego ręcznie, ALE
+     * to właśnie ten mechanizm powodował cofanie przez serwer (ruch wygląda na "nielegalny"), więc może
+     * się powtórzyć - to kompromis prędkość/ryzyko, nie naprawiona wersja tamtego problemu.
+     */
+    public static boolean turbo = false;
+    public static double turboAccel = 0.22; // jak szybko turbo dochodzi do zadanej prędkości (mniej = łagodniej, mniej odbić)
     private static int powerupCd = 0;
     public static double wallMargin = 0.85; // odstęp od ściany (bloki)
     public static double steerDead = 3.0;   // martwa strefa skrętu (stopnie) - większa = spokojniej
@@ -56,6 +68,9 @@ public class AutoPilot {
     private static int rivalDisagree = 0;
     private static boolean lastHit = false;
     private static int stuck = 0, noRoad = 0, reverse = 0, recoveries = 0, calm = 0, logCool = 0;
+    private static double lastTickX, lastTickZ;
+    private static boolean hasLastTick = false;
+    private static int teleportSettle = 0;
 
     private static void note(String s) {
         if (logCool == 0) {
@@ -178,7 +193,7 @@ public class AutoPilot {
         return g == 2;
     }
 
-    private static boolean pointFree(double x, double z, double m) {
+    static boolean pointFree(double x, double z, double m) {
         int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
         if (cellBlocked(ix, iz)) return false;
         double fx = x - ix, fz = z - iz;
@@ -194,7 +209,7 @@ public class AutoPilot {
         return true;
     }
 
-    private static double ray(double x, double z, double ang, double max, double m) {
+    static double ray(double x, double z, double ang, double max, double m) {
         double dx = Math.cos(ang), dz = Math.sin(ang);
         for (double d = RAY_STEP; d <= max; d += RAY_STEP) {
             if (!pointFree(x + dx * d, z + dz * d, m)) return d - RAY_STEP;
@@ -202,51 +217,24 @@ public class AutoPilot {
         return max;
     }
 
-    private static double wrap(double a) {
+    static double wrap(double a) {
         while (a > Math.PI) a -= 2 * Math.PI;
         while (a < -Math.PI) a += 2 * Math.PI;
         return a;
     }
 
-    private static double clamp(double v, double lo, double hi) {
+    static double clamp(double v, double lo, double hi) {
         return Math.max(lo, Math.min(hi, v));
     }
 
     // ---------- wyznaczanie trasy ----------
 
     private static void plan(double bx, double by, double bz, double a0, double m) {
+        List<RacingLine.Slice> slices = RacingLine.scan(bx, bz, a0, m, STEPS, STEP, MAXR);
+        double[] off = RacingLine.relax(slices, 0.55, 5);
         path.clear();
         path.add(new BoatSpeedMod.Frame(bx, by, bz, 0f));
-        double x = bx, z = bz, a = a0;
-        double fan = Math.toRadians(6);
-        for (int s = 0; s < STEPS; s++) {
-            double bestScore = -1e9, bestAng = a;
-            for (int k = -5; k <= 5; k++) {
-                double ang = a + k * fan;
-                double clear = ray(x, z, ang, MAXR, m);
-                double sideL = ray(x, z, ang + Math.PI / 2, 3.5, m * 0.72);
-                double sideR = ray(x, z, ang - Math.PI / 2, 3.5, m * 0.72);
-                double centered = Math.min(sideL, sideR);
-                double score = clear + centered * 0.35 - Math.abs(k) * 0.95;
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestAng = ang;
-                }
-            }
-            a = a + 0.6 * (bestAng - a);
-
-            double dl = ray(x, z, a + Math.PI / 2, 6.0, m);
-            double dr = ray(x, z, a - Math.PI / 2, 6.0, m);
-            double off = 0;
-            if (dl < 6.0 || dr < 6.0) off = clamp((dl - dr) * 0.5, -1.0, 1.0) * 0.6;
-
-            double nx = x + Math.cos(a) * STEP + Math.cos(a + Math.PI / 2) * off;
-            double nz = z + Math.sin(a) * STEP + Math.sin(a + Math.PI / 2) * off;
-            if (!pointFree(nx, nz, m)) break;
-            x = nx;
-            z = nz;
-            path.add(new BoatSpeedMod.Frame(x, by, z, 0f));
-        }
+        path.addAll(RacingLine.toPath(slices, off, by));
     }
 
     private static double bestOpenDirection(double bx, double bz, double m) {
@@ -275,6 +263,23 @@ public class AutoPilot {
         if (logCool > 0) logCool--;
         if (grace > 0) grace--;
         double bx = boat.getX(), by = boat.getY(), bz = boat.getZ();
+
+        // Teleportacja (serwer "cofnął" łódkę, bo wyglądała na zbyt szybką/przez ścianę): skok pozycji
+        // dużo większy niż to, co mogliśmy przejechać przy obecnej prędkości. Po takim skoku na chwilę
+        // nie ufamy pomiarom (yaw, offset trasy) i jedziemy spokojnie prosto, aż się ustabilizuje.
+        if (hasLastTick) {
+            double jump = Math.hypot(bx - lastTickX, bz - lastTickZ);
+            double expected = Math.max(curSpeed, 0.2) * 1.6 + 0.6;
+            if (jump > expected && jump > 1.2) {
+                teleportSettle = 15;
+                note("cofnięcie przez serwer, stabilizuję kurs");
+            }
+        }
+        lastTickX = bx;
+        lastTickZ = bz;
+        hasLastTick = true;
+        if (teleportSettle > 0) teleportSettle--;
+
         beginGrid(w, bx, by, bz);
 
         float yaw = boat.getYaw();
@@ -342,6 +347,17 @@ public class AutoPilot {
         double ang = heading;
         double ahead = ray(bx, bz, planHeading, MAXR, m);
 
+        if (RaceHud.nearest >= 0 && RaceHud.nearest < 5.0 && RaceHud.nearestDx * Math.cos(planHeading)
+                + RaceHud.nearestDz * Math.sin(planHeading) > RaceHud.nearest * 0.5) {
+            double side = (-RaceHud.nearestDx * Math.sin(planHeading) + RaceHud.nearestDz * Math.cos(planHeading)) >= 0 ? -1 : 1;
+            for (int i = 0; i < n && i < path.size(); i++) {
+                BoatSpeedMod.Frame f = path.get(i);
+                double w2 = overtake * Math.max(0, 1.0 - i / (double) Math.max(1, n));
+                path.set(i, new BoatSpeedMod.Frame(f.x() + side * w2 * -Math.sin(planHeading),
+                        f.y(), f.z() + side * w2 * Math.cos(planHeading), f.yaw()));
+            }
+        }
+
         if (n >= 3) {
             noRoad = 0;
             double look = clamp(v * 6.0 + 3.0, 4.0, 16.0); // dalej patrzymy przy wyższej prędkości
@@ -407,7 +423,7 @@ public class AutoPilot {
         float err = MathHelper.wrapDegrees((float) (want - yaw));
         float rate = MathHelper.wrapDegrees(yaw - lastYaw);
         lastYaw = yaw;
-        float pred = err - rate * Math.abs(rate) / 2.0f;
+        double pred = pidP * err - pidD * rate; // PD: proporcjonalnie do błędu, tłumione mierzoną prędkością skrętu
         double dz2 = clamp(steerDead * (1.0 - 0.4 * Math.min(1.0, v)), steerDead * 0.5, steerDead); // przy większej prędkości mniejsza martwa strefa - szybsza korekta
         boolean left = pred < -dz2, right = pred > dz2;
         // Nie używamy cofania: unikamy gwałtownych zmian kierunku i reverse.
@@ -440,12 +456,25 @@ public class AutoPilot {
             right = safeErr > steerDead;
             fwd = v < Math.min(target, 0.16);
         }
+        if (teleportSettle > 0) {
+            target = Math.min(target, 0.3);
+        }
+        if (turbo) {
+            // ta sama trasa i ten sam cel prędkości (target) co w trybie legit, tylko inna metoda jazdy
+            double vx = vel.x + clamp(Math.cos(ang) * target - vel.x, -turboAccel, turboAccel);
+            double vz = vel.z + clamp(Math.sin(ang) * target - vel.z, -turboAccel, turboAccel);
+            double vy = BoatSpeedMod.ghostWalls ? 0.0 : vel.y;
+            boat.setVelocity(vx, vy, vz);
+            boat.setYaw((float) (Math.toDegrees(ang) - 90.0));
+            boat.setInputs(false, false, false, false);
+        } else {
+            apply(mc, fwd, back, left, right);
+        }
         if (autoPowerup) {
             if (powerupCd > 0) powerupCd--;
             boolean usePowerup = powerupCd == 0 && Math.abs(err) < 25f && v > 0.3;
             mc.options.sneakKey.setPressed(usePowerup);
             if (usePowerup) powerupCd = 10; // 0,5 s - tyle starcza na wysłanie "użyj power-upu", bez trzymania Shift bez przerwy
         }
-        apply(mc, fwd, back, left, right);
     }
 }

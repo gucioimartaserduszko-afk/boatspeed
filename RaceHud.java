@@ -27,7 +27,9 @@ public class RaceHud {
     public static boolean racing = false;
     private static boolean moving = false, away = false, inContact = false;
     private static long startNanos = 0;
-    private static double baseDist, lap1Len, myDist, startX, startZ, lastBx, lastBz, speedBs, nearest = -1, lead = Double.NaN;
+    private static double baseDist, lap1Len, myDist, startX, startZ, lastBx, lastBz, speedBs, lead = Double.NaN;
+    /** Najbliższy rywal: odległość i jego pozycja względem nas (do wyprzedzania w AutoPilot). */
+    public static double nearest = -1, nearestDx = 0, nearestDz = 0;
     /** Średni kierunek jazdy pobliskich rywali (do wykrycia, że jedziemy pod prąd). */
     public static int rivalCnt = 0;
     public static double rivalAng = Double.NaN;
@@ -102,7 +104,11 @@ public class RaceHud {
             r.seen = tickNo;
             if (mine != null && boat != mine) {
                 double dd = boat.distanceTo(mine);
-                if (nearest < 0 || dd < nearest) nearest = dd;
+                if (nearest < 0 || dd < nearest) {
+                    nearest = dd;
+                    nearestDx = boat.getX() - mine.getX();
+                    nearestDz = boat.getZ() - mine.getZ();
+                }
             }
         }
         final int now = tickNo;
@@ -112,6 +118,7 @@ public class RaceHud {
 
         if (mine == null) {
             speedBs *= 0.9;
+            nearest = -1;
             return;
         }
         Racer me = racers.get(mine.getId());

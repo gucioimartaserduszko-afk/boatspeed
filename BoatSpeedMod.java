@@ -397,6 +397,11 @@ public class BoatSpeedMod implements ClientModInitializer {
             AutoLogin.enabled = Boolean.parseBoolean(p.getProperty("autoLoginOn", "false"));
             AutoLogin.password = p.getProperty("autoLoginPass", "");
             AutoLogin.command = p.getProperty("autoLoginCmd", AutoLogin.command);
+            AutoPilot.turbo = Boolean.parseBoolean(p.getProperty("autoTurbo", "false"));
+            AutoPilot.turboAccel = Math.max(0.05, Math.min(0.4, num(p, "autoTurboAccel", AutoPilot.turboAccel)));
+            AutoPilot.pidP = Math.max(0.3, Math.min(2.0, num(p, "autoPidP", AutoPilot.pidP)));
+            AutoPilot.pidD = Math.max(0, Math.min(1.0, num(p, "autoPidD", AutoPilot.pidD)));
+            AutoPilot.overtake = Math.max(0, Math.min(2.0, num(p, "autoOvertake", AutoPilot.overtake)));
             AutoPilot.maxSpeed = Math.max(0, Math.min(4, num(p, "autoMaxSpeed", AutoPilot.maxSpeed)));
             AutoPilot.steerDead = Math.max(1, Math.min(10, num(p, "steerDead", AutoPilot.steerDead)));
             AutoPilot.ignoreFloor = Boolean.parseBoolean(p.getProperty("ignoreFloor", "true"));
@@ -440,6 +445,11 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("autoLoginOn", String.valueOf(AutoLogin.enabled));
             p.setProperty("autoLoginPass", AutoLogin.password);
             p.setProperty("autoLoginCmd", AutoLogin.command);
+            p.setProperty("autoTurbo", String.valueOf(AutoPilot.turbo));
+            p.setProperty("autoTurboAccel", String.valueOf(AutoPilot.turboAccel));
+            p.setProperty("autoPidP", String.valueOf(AutoPilot.pidP));
+            p.setProperty("autoPidD", String.valueOf(AutoPilot.pidD));
+            p.setProperty("autoOvertake", String.valueOf(AutoPilot.overtake));
             p.setProperty("autoMaxSpeed", String.valueOf(AutoPilot.maxSpeed));
             p.setProperty("steerDead", String.valueOf(AutoPilot.steerDead));
             p.setProperty("ignoreFloor", String.valueOf(AutoPilot.ignoreFloor));
