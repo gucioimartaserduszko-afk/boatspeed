@@ -1,6 +1,10 @@
 package pl.boatspeed;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.minecraft.client.MinecraftClient;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -26,9 +30,36 @@ public final class AutorynekClient implements ClientModInitializer {
         return t;
     });
 
+    private static final Pattern JOIN_EN = Pattern.compile("^([A-Za-z0-9_]{1,16}) joined the game$");
+    private static final Pattern JOIN_PL = Pattern.compile("^([A-Za-z0-9_]{1,16}) dołączył(?:a)? do gry$");
+
     @Override
     public void onInitializeClient() {
         System.out.println("[boatspeed] Logger aktywny. Panel: http://localhost:8765/");
+
+        // Wpis o własnym połączeniu — nick i adres serwera.
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            String address = client.getCurrentServerEntry() == null
+                    ? "singleplayer"
+                    : client.getCurrentServerEntry().address;
+            sendAs(client.getSession().getUsername(), "JOIN",
+                    "Dołączył na serwer " + address);
+        });
+
+        // Niektóre serwery rozgłaszają komunikaty o dołączeniu innych graczy.
+        // Można je rozpoznać tylko wtedy, gdy serwer faktycznie wysyła taki komunikat.
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            String line = message.getString().trim();
+            Matcher matcher = JOIN_EN.matcher(line);
+            if (!matcher.matches()) matcher = JOIN_PL.matcher(line);
+            if (matcher.matches()) {
+                MinecraftClient client = MinecraftClient.getInstance();
+                String address = client.getCurrentServerEntry() == null
+                        ? "nieznany serwer"
+                        : client.getCurrentServerEntry().address;
+                sendAs(matcher.group(1), "JOIN", "Dołączył na serwer " + address);
+            }
+        });
     }
 
     public static void log(String kind, String text) {

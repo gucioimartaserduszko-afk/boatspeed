@@ -10,7 +10,7 @@ h1{font-size:22px;margin:0}small{color:#aab5c2}.wrap{max-width:1100px;margin:22p
 .player{background:#1b222c;border:1px solid #303846;border-radius:12px;margin:14px 0;padding:16px}
 .player h2{margin:0 0 12px;font-size:19px}.section{margin-top:12px}.section h3{font-size:14px;color:#8ec5ff;text-transform:uppercase;letter-spacing:.08em}
 .entry{padding:8px 10px;margin:6px 0;background:#111720;border-radius:7px;overflow-wrap:anywhere}
-.command{border-left:3px solid #e6b35a}.chat{border-left:3px solid #65c58b}
+.command{border-left:3px solid #e6b35a}.chat{border-left:3px solid #65c58b}.join{border-left:3px solid #7c9cff}
 #status{float:right;color:#9be0a4}button{background:#354256;color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
 </style>
 </head>
@@ -28,12 +28,12 @@ async function refresh(){
   for(const [nick,items] of Object.entries(grouped)){
    const card=document.createElement('section');card.className='player';
    const title=document.createElement('h2');title.textContent=nick;card.appendChild(title);
-   for(const kind of ['CHAT','COMMAND']){
+   for(const kind of ['JOIN','CHAT','COMMAND']){
     const sec=document.createElement('div');sec.className='section';
-    const h=document.createElement('h3');h.textContent=kind==='CHAT'?'Wiadomości':'Komendy';sec.appendChild(h);
+    const h=document.createElement('h3');h.textContent=kind==='JOIN'?'Dołączenia':(kind==='CHAT'?'Wiadomości':'Komendy');sec.appendChild(h);
     const matches=items.filter(x=>x.kind===kind);
     if(!matches.length){const empty=document.createElement('small');empty.textContent='Brak wpisów';sec.appendChild(empty);}
-    for(const e of matches){const div=document.createElement('div');div.className='entry '+(kind==='CHAT'?'chat':'command');
+    for(const e of matches){const div=document.createElement('div');div.className='entry '+(kind==='CHAT'?'chat':(kind==='JOIN'?'join':'command'));
       div.textContent='['+(e.time||'')+'] '+e.text;sec.appendChild(div);}
     card.appendChild(sec);
    }

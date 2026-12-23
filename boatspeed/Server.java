@@ -68,7 +68,7 @@ public class Server {
         String nick = field(body, "nick"), kind = field(body, "kind"), text = field(body, "text");
         if (nick == null || nick.isBlank() || nick.length() > 64 ||
             text == null || text.isBlank() || text.length() > 2000 ||
-            !("CHAT".equals(kind) || "COMMAND".equals(kind))) {
+            !("CHAT".equals(kind) || "COMMAND".equals(kind) || "JOIN".equals(kind))) {
             respond(ex, 400, "application/json; charset=utf-8", "{\"error\":\"invalid fields\"}".getBytes(StandardCharsets.UTF_8)); return;
         }
         Map<String,String> entry = new LinkedHashMap<>();
