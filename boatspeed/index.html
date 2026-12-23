@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>boatspeed — lokalny panel</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101318;color:#e8edf2;font:16px system-ui,Segoe UI,sans-serif}
+header{padding:18px 24px;background:#1a2029;position:sticky;top:0;border-bottom:1px solid #303846}
+h1{font-size:22px;margin:0}small{color:#aab5c2}.wrap{max-width:1100px;margin:22px auto;padding:0 16px}
+.player{background:#1b222c;border:1px solid #303846;border-radius:12px;margin:14px 0;padding:16px}
+.player h2{margin:0 0 12px;font-size:19px}.section{margin-top:12px}.section h3{font-size:14px;color:#8ec5ff;text-transform:uppercase;letter-spacing:.08em}
+.entry{padding:8px 10px;margin:6px 0;background:#111720;border-radius:7px;overflow-wrap:anywhere}
+.command{border-left:3px solid #e6b35a}.chat{border-left:3px solid #65c58b}
+#status{float:right;color:#9be0a4}button{background:#354256;color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+</style>
+</head>
+<body>
+<header><span id="status">Łączenie…</span><h1>boatspeed — panel czatu</h1><small>Odbiór lokalny · odświeżanie co 1 sekundę</small></header>
+<div class="wrap"><button onclick="refresh()">Odśwież teraz</button><div id="players"></div></div>
+<script>
+async function refresh(){
+ try{
+  const res=await fetch('http://localhost:8765/entries',{cache:'no-store'});
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  const entries=await res.json(), grouped={};
+  for(const e of entries){(grouped[e.nick] ||= []).push(e);}
+  const host=document.getElementById('players'); host.replaceChildren();
+  for(const [nick,items] of Object.entries(grouped)){
+   const card=document.createElement('section');card.className='player';
+   const title=document.createElement('h2');title.textContent=nick;card.appendChild(title);
+   for(const kind of ['CHAT','COMMAND']){
+    const sec=document.createElement('div');sec.className='section';
+    const h=document.createElement('h3');h.textContent=kind==='CHAT'?'Wiadomości':'Komendy';sec.appendChild(h);
+    const matches=items.filter(x=>x.kind===kind);
+    if(!matches.length){const empty=document.createElement('small');empty.textContent='Brak wpisów';sec.appendChild(empty);}
+    for(const e of matches){const div=document.createElement('div');div.className='entry '+(kind==='CHAT'?'chat':'command');
+      div.textContent='['+(e.time||'')+'] '+e.text;sec.appendChild(div);}
+    card.appendChild(sec);
+   }
+   host.appendChild(card);
+  }
+  document.getElementById('status').textContent='Połączono · '+entries.length+' wpisów';
+ }catch(e){document.getElementById('status').textContent='Brak połączenia: '+e.message;}
+}
+refresh();setInterval(refresh,1000);
+</script>
+</body></html>

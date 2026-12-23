@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "boatspeed",
+  "version": "${version}",
+  "name": "BoatSpeed Local Chat Logger",
+  "description": "Jawny lokalny logger wiadomości i komend czatu Minecraft do panelu localhost.",
+  "authors": ["boatspeed"],
+  "environment": "client",
+  "entrypoints": {
+    "client": ["pl.boatspeed.AutorynekClient"]
+  },
+  "mixins": ["boatspeed.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

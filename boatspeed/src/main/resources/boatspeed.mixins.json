@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "pl.boatspeed.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["ChatScreenMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
