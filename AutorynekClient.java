@@ -11,18 +11,18 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 
 public class AutorynekClient implements ClientModInitializer {
-    // Domyślnie wyłączone; gracz musi świadomie włączyć zapis.
-    private static boolean loggingEnabled = false;
+    // Domyślnie wyłączony zapis. Włączany świadomie przez zmianę ustawienia.
+    private static final boolean LOGGING_ENABLED = false;
     private static final Path LOG = MinecraftClient.getInstance().runDirectory.toPath()
         .resolve("autorynek-chat-log.txt");
 
     @Override
     public void onInitializeClient() {
         ClientSendMessageEvents.CHAT.register(message -> {
-            if (loggingEnabled) record("CHAT", message);
+            if (LOGGING_ENABLED) record("CHAT", message);
         });
         ClientSendMessageEvents.COMMAND.register(command -> {
-            if (loggingEnabled) record("COMMAND", "/" + command);
+            if (LOGGING_ENABLED) record("COMMAND", "/" + command);
         });
         MinecraftClient.getInstance().execute(() ->
             MinecraftClient.getInstance().inGameHud.getChatHud().addMessage(

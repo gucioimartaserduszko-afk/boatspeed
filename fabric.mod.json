@@ -1,15 +1,17 @@
 {
- "schemaVersion": 1,
- "id": "autorynek",
- "version": "1.0.0",
- "name": "AUTORYNEK",
- "description": "Transparentny lokalny zapis wysłanych wiadomości i komend.",
- "environment": "client",
- "entrypoints": { "client": ["pl.autorynek.AutorynekClient"] },
- "depends": {
-  "fabricloader": ">=0.16.10",
-  "minecraft": "1.21.4",
-  "fabric-api": "*",
-  "java": ">=21"
- }
+  "schemaVersion": 1,
+  "id": "autorynek",
+  "version": "1.0.0",
+  "name": "AUTORYNEK",
+  "description": "Transparentny lokalny zapis wysłanych wiadomości i komend.",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["pl.autorynek.AutorynekClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "1.21.4",
+    "fabric-api": "*",
+    "java": ">=21"
+  }
 }

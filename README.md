@@ -1,19 +1,17 @@
-# AUTORYNEK — Fabric Minecraft 1.21.4
+# AUTORYNEK — Minecraft 1.21.4 Fabric
 
-Transparentny, lokalny szkielet moda. Zapisuje tylko wiadomości i komendy, które gracz faktycznie wyśle. Nie przechwytuje niewysłanego tekstu i nie przesyła danych przez Internet.
+Projekt źródłowy moda z transparentnym, lokalnym szkieletem zapisu wysłanych wiadomości i komend. Nie przechwytuje niewysłanego tekstu ani nie przesyła danych do sieci.
 
 ## Wymagania
-Minecraft 1.21.4, Fabric Loader, Fabric API oraz Java 21.
+- Minecraft 1.21.4
+- Fabric Loader
+- Fabric API
+- Java 21
 
-## Budowanie
-W katalogu projektu uruchom:
-- Windows: `gradlew.bat build`
-- Linux/macOS: `./gradlew build`
+## GitHub Actions
+Workflow powinien używać JDK 21 i uruchamiać `./gradlew build` (lub `gradle build`, jeśli projekt nie zawiera wrappera).
 
-JAR znajdziesz w `build/libs/`.
+Gotowy plik JAR będzie w `build/libs/`.
 
 ## Log
-Plik `autorynek-chat-log.txt` powstaje w katalogu Minecrafta, gdy zapis zostanie włączony w kodzie (`loggingEnabled = true`).
-
-## Prywatność
-To źródłowy szkielet, nie gotowy skompilowany mod. Nie ma zdalnego panelu ani wysyłania logów. Zdalne udostępnianie wymaga osobnego, jawnego serwera i zgody gracza.
+`autorynek-chat-log.txt` w katalogu Minecrafta. Zapis w tej wersji jest domyślnie wyłączony (`LOGGING_ENABLED = false`).
