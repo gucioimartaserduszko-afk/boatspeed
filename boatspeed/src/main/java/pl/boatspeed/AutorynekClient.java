@@ -1,10 +1,6 @@
 package pl.boatspeed;
 
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import net.minecraft.client.MinecraftClient;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -13,15 +9,15 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Executors;\nimport java.util.Properties;\nimport java.nio.file.Files;\nimport java.nio.file.Path;
 
 /**
  * Jawny logger aktywności czatu. Dane są wysyłane wyłącznie do lokalnego panelu
  * na localhost:8765; żądania HTTP działają w osobnym wątku, nie na wątku gry.
  */
 public final class AutorynekClient implements ClientModInitializer {
-    public static final String ENDPOINT = "http://localhost:8765/log";
-    public static final String TOKEN = "zmien-ten-token";
+    private static String endpoint = "http://localhost:8765/log";
+    private static String token = "zmien-ten-token";
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(2)).build();
     private static final ExecutorService QUEUE = Executors.newSingleThreadExecutor(r -> {
@@ -30,36 +26,22 @@ public final class AutorynekClient implements ClientModInitializer {
         return t;
     });
 
-    private static final Pattern JOIN_EN = Pattern.compile("^([A-Za-z0-9_]{1,16}) joined the game$");
-    private static final Pattern JOIN_PL = Pattern.compile("^([A-Za-z0-9_]{1,16}) dołączył(?:a)? do gry$");
-
     @Override
     public void onInitializeClient() {
-        System.out.println("[boatspeed] Logger aktywny. Panel: http://localhost:8765/");
-
-        // Wpis o własnym połączeniu — nick i adres serwera.
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            String address = client.getCurrentServerEntry() == null
-                    ? "singleplayer"
-                    : client.getCurrentServerEntry().address;
-            sendAs(client.getSession().getUsername(), "JOIN",
-                    "Dołączył na serwer " + address);
-        });
-
-        // Niektóre serwery rozgłaszają komunikaty o dołączeniu innych graczy.
-        // Można je rozpoznać tylko wtedy, gdy serwer faktycznie wysyła taki komunikat.
-        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            String line = message.getString().trim();
-            Matcher matcher = JOIN_EN.matcher(line);
-            if (!matcher.matches()) matcher = JOIN_PL.matcher(line);
-            if (matcher.matches()) {
-                MinecraftClient client = MinecraftClient.getInstance();
-                String address = client.getCurrentServerEntry() == null
-                        ? "nieznany serwer"
-                        : client.getCurrentServerEntry().address;
-                sendAs(matcher.group(1), "JOIN", "Dołączył na serwer " + address);
+        // Jawna konfiguracja: użytkownik może wskazać wspólny komputer-panel.
+        Path config = Path.of("boatspeed.properties");
+        if (Files.exists(config)) {
+            try (var in = Files.newInputStream(config)) {
+                Properties p = new Properties();
+                p.load(in);
+                endpoint = p.getProperty("endpoint", endpoint).replaceAll("/+$", "") + "/log";
+                token = p.getProperty("token", token);
+            } catch (Exception e) {
+                System.err.println("[boatspeed] Nie można odczytać boatspeed.properties: " + e.getMessage());
             }
-        });
+        }
+        System.out.println("[boatspeed] Jawny logger aktywny. Wysyła tylko własne wysłane wiadomości/komendy.");
+        System.out.println("[boatspeed] Cel: " + endpoint);
     }
 
     public static void log(String kind, String text) {
@@ -70,10 +52,10 @@ public final class AutorynekClient implements ClientModInitializer {
                 escape(kind) + "\",\"text\":\"" + escape(text) + "\"}";
         QUEUE.submit(() -> {
             try {
-                HttpRequest request = HttpRequest.newBuilder(URI.create(ENDPOINT))
+                HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
                         .timeout(Duration.ofSeconds(3))
                         .header("Content-Type", "application/json; charset=utf-8")
-                        .header("X-Autorynek-Token", TOKEN)
+                        .header("X-Autorynek-Token", token)
                         .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                         .build();
                 HTTP.send(request, HttpResponse.BodyHandlers.discarding());

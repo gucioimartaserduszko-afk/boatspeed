@@ -65,20 +65,24 @@ public class Server {
             respond(ex, 401, "application/json; charset=utf-8", "{\"error\":\"invalid token\"}".getBytes(StandardCharsets.UTF_8)); return;
         }
         String body = new String(ex.getRequestBody().readNBytes(8192), StandardCharsets.UTF_8);
-        String nick = field(body, "nick"), kind = field(body, "kind"), text = field(body, "text");
+        String nick = field(body, "nick"), serverName = field(body, "server"),
+                kind = field(body, "kind"), text = field(body, "text");
         if (nick == null || nick.isBlank() || nick.length() > 64 ||
+            serverName == null || serverName.isBlank() || serverName.length() > 200 ||
             text == null || text.isBlank() || text.length() > 2000 ||
-            !("CHAT".equals(kind) || "COMMAND".equals(kind) || "JOIN".equals(kind))) {
+            !("CHAT".equals(kind) || "COMMAND".equals(kind))) {
             respond(ex, 400, "application/json; charset=utf-8", "{\"error\":\"invalid fields\"}".getBytes(StandardCharsets.UTF_8)); return;
         }
         Map<String,String> entry = new LinkedHashMap<>();
-        entry.put("nick", nick); entry.put("kind", kind); entry.put("text", text);
+        entry.put("nick", nick); entry.put("server", serverName); entry.put("kind", kind); entry.put("text", text);
         entry.put("time", java.time.LocalTime.now().withNano(0).toString());
         synchronized (ENTRIES) {
             ENTRIES.add(entry);
             while (ENTRIES.size() > MAX_ENTRIES) ENTRIES.remove(0);
         }
-        System.out.printf("[%s] %s | %s: %s%n", entry.get("time"), kind, nick, text);
+        System.out.printf("[%s] nick=%s | serwer=%s | %s=%s%n",
+                entry.get("time"), nick, serverName,
+                "CHAT".equals(kind) ? "wiadomość" : "komenda", text);
         respond(ex, 200, "application/json; charset=utf-8", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
     }
 

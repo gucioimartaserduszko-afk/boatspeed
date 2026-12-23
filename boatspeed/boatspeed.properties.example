@@ -1,0 +1,6 @@
+# Skopiuj jako boatspeed.properties do folderu .minecraft
+# Jeśli wszyscy uczestnicy mają wysyłać logi do jednego komputera,
+# wpisz tutaj adres IP komputera, na którym działa Server.java.
+# Przykład: endpoint=http://192.168.1.25:8765
+endpoint=http://localhost:8765
+token=zmien-ten-token
