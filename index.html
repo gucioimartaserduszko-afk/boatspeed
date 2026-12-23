@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>AUTORYNEK LIVE</title>
+<style>
+body{background:#111827;color:#e5e7eb;font-family:system-ui;margin:0;padding:24px}
+main{max-width:900px;margin:auto}h1{color:#60a5fa}.entry{background:#1f2937;border:1px solid #374151;padding:12px;border-radius:8px;margin:8px 0}
+.time{color:#9ca3af}.kind{color:#93c5fd;font-weight:bold}#status{color:#86efac}
+</style></head><body><main><h1>AUTORYNEK LIVE</h1>
+<p>Podgląd pojawia się automatycznie po wysłaniu wiadomości lub komendy w Minecraft.</p><p id="status">Łączenie…</p><div id="entries"></div>
+<script>
+async function refresh(){try{const r=await fetch('/entries');const data=await r.json();document.getElementById('status').textContent='Połączono • odświeżanie co 1 sekundę';document.getElementById('entries').innerHTML=data.slice().reverse().map(x=>'<div class="entry"><span class="time">'+x.time+'</span> <span class="kind">'+x.kind+'</span><br><code>'+String(x.text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')+'</code></div>').join('')}catch(e){document.getElementById('status').textContent='Brak połączenia z panelem'}}
+refresh();setInterval(refresh,1000);
+</script></main></body></html>
