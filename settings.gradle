@@ -1,8 +1,1 @@
-pluginManagement {
- repositories {
-  maven { url = 'https://maven.fabricmc.net/' }
-  gradlePluginPortal()
-  mavenCentral()
- }
-}
-rootProject.name = 'AUTORYNEK'
+rootProject.name = 'autorynek-server-plugin'
