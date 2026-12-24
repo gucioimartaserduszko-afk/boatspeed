@@ -1,6 +1,0 @@
-name: AutorynekServerPlugin
-version: '1.0'
-main: pl.autorynek.AutorynekServerPlugin
-api-version: '1.21'
-author: Ty
-description: Loguje czat i komendy graczy na TYM serwerze do lokalnego panelu admina.
