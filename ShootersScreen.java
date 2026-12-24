@@ -24,7 +24,7 @@ public class ShootersScreen extends Screen {
 
     private static final int SW = 100, HH = 38, LW = 146, ROW = 28;
     private static final String[] NAV = {"Przedmioty", "Ustawienia", "Historia", "Configi", "Motywy", "Licencja"};
-    private static final String[] FEAT = {"Full auto", "Webhook", "AUTO", "Boat Speed", "Noclip", "Trail", "Follow", "Nagrywanie"};
+    private static final String[] FEAT = {"Full auto", "Webhook", "AUTO", "Boat Speed", "Noclip", "Trail", "Follow", "Kto ukradł święta?", "Nagrywanie"};
     private static final String[] DESC = {
             "Sam idzie do NPC Wyścigi łódek, jedzie 3 okrążenia i tak w kółko.",
             "Powiadomienia Discord: pełny ekwipunek i limit skarpet.",
@@ -33,6 +33,7 @@ public class ShootersScreen extends Screen {
             "Łódka przelatuje przez ściany.",
             "Cienka linia pokazuje trasę (nagraną albo z AUTO).",
             "Jedzie w pętli po trasie wybranej w Configach.",
+            "Pokazuje Twoją rolę, podświetla złoto i wskazuje kierunek do zapisanego NPC gry.",
             "Nagrywa trasę, którą jedziesz (trafia do Configów)."};
 
     // kolory motywu (ustawiane w applyTheme)
@@ -440,6 +441,19 @@ public class ShootersScreen extends Screen {
                     l.add(info("Trasa", () -> BoatSpeedMod.frameCount() > 0
                             ? BoatSpeedMod.fmt(BoatSpeedMod.frameCount() * 50L) : "brak nagrania"));
                 }
+                case 7 -> {
+                    l.add(toggle("Włączony", () -> XmasAssist.role.isEmpty() ? "pomoc bez walki"
+                                    : "Twoja rola: " + XmasAssist.role,
+                            () -> XmasAssist.enabled, v -> XmasAssist.enabled = v));
+                    l.add(toggle("Pokaż rolę", () -> "", () -> XmasAssist.showRole, v -> XmasAssist.showRole = v));
+                    l.add(toggle("Podświetl złoto", () -> XmasAssist.goldSeen + " w pobliżu",
+                            () -> XmasAssist.highlightGold, v -> XmasAssist.highlightGold = v));
+                    l.add(toggle("XMAS FULL AUTO (F8)", () -> XmasAssist.fleeing ? "uciekam przed podejrzanym Grinchem" : "automatyczna ucieczka mieszkańca",
+                            () -> XmasAssist.fullAuto, v -> { XmasAssist.fullAuto = v; if (v) XmasAssist.enabled = true; }));
+                    l.add(toggle("Ustaw NPC", () -> XmasAssist.npcSet ? "zapisany" : "stań przy NPC i kliknij",
+                            () -> false, v -> XmasAssist.setNpc(net.minecraft.client.MinecraftClient.getInstance())));
+                    l.add(info("Kierunek do NPC", () -> XmasAssist.directionText(net.minecraft.client.MinecraftClient.getInstance())));
+                }
                 default -> {
                     l.add(toggle("Nagrywanie", () -> BoatSpeedMod.recording
                                     ? BoatSpeedMod.fmt(BoatSpeedMod.recordingElapsedMs()) : "gotowe",
@@ -682,6 +696,7 @@ public class ShootersScreen extends Screen {
             case 4 -> BoatSpeedMod.ghostWalls;
             case 5 -> BoatSpeedMod.showTrail;
             case 6 -> BoatSpeedMod.following;
+            case 7 -> XmasAssist.enabled || XmasAssist.fullAuto;
             default -> BoatSpeedMod.recording;
         };
     }
@@ -695,6 +710,7 @@ public class ShootersScreen extends Screen {
             case 4 -> "przez ściany";
             case 5 -> "cienka linia trasy";
             case 6 -> BoatSpeedMod.following ? "jedzie po trasie" : activeName();
+            case 7 -> XmasAssist.fullAuto ? (XmasAssist.fleeing ? "ucieka przed Grinchem" : "XMAS FULL AUTO") : (XmasAssist.role.isEmpty() ? "asystent świąteczny" : "rola: " + XmasAssist.role);
             default -> BoatSpeedMod.recording ? BoatSpeedMod.fmt(BoatSpeedMod.recordingElapsedMs()) : "nagraj trasę";
         };
     }

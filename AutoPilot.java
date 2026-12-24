@@ -360,36 +360,16 @@ public class AutoPilot {
 
         if (n >= 3) {
             noRoad = 0;
-            double look = clamp(v * 6.0 + 3.0, 4.0, 16.0); // dalej patrzymy przy wyższej prędkości
+            // "Pure-W": W trzymane niemal cały czas - prędkość w zakręcie ogranicza sama fizyka
+            // (wektor prędkości nie nadąża od razu za skrętem), a NIE sztuczne, wczesne puszczanie gazu.
+            // Patrzymy krócej, tylko żeby trafnie skręcać, nie po to, żeby zwalniać z wyprzedzeniem.
+            double look = clamp(v * 3.0 + 2.0, 2.0, 8.0);
             int idx = (int) clamp(Math.round(look / STEP), 1, n - 1);
             BoatSpeedMod.Frame t = path.get(idx);
             ang = Math.atan2(t.z() - bz, t.x() - bx);
 
-            double curv = Math.abs(wrap(ang - heading));
-            int far = Math.min(n - 1, idx * 2);
-            if (far > idx) {
-                BoatSpeedMod.Frame a1 = path.get(idx), a2 = path.get(far);
-                curv = Math.max(curv, Math.abs(wrap(Math.atan2(a2.z() - a1.z(), a2.x() - a1.x()) - heading)));
-            }
-            target *= clamp(1.0 - curv / (Math.PI / 2) * 0.5 * cornerSlow, 0.5, 1.0);
-            // maks. prędkość w zakręcie ~ sqrt(przyspieszenie_boczne * promień); tarcie lodu ~2% na blok, więc
-            // prędkość teraz może być wyższa o exp(0.02 * odległość do zakrętu)
-            double aLat = 0.045 - 0.032 * cornerSlow; // ile bocznego przyspieszenia wolno użyć w zakręcie (mniej = ostrożniej, mniej odbić)
-            double distAlong = 0;
-            double vlim = target;
-            for (int i = 1; i + 2 < n; i++) {
-                BoatSpeedMod.Frame p0 = path.get(i - 1), p1 = path.get(i), p2 = path.get(i + 1), p3 = path.get(i + 2);
-                distAlong += Math.hypot(p1.x() - p0.x(), p1.z() - p0.z());
-                double d1 = Math.atan2(p1.z() - p0.z(), p1.x() - p0.x());
-                double d2 = Math.atan2(p3.z() - p2.z(), p3.x() - p2.x());
-                double dth = Math.abs(wrap(d2 - d1));
-                if (dth < 0.05) continue;
-                double rad = (3.0 * STEP) / dth;
-                double vc = Math.max(0.3, Math.sqrt(aLat * rad));
-                vlim = Math.min(vlim, vc * Math.exp(0.02 * distAlong));
-            }
-            target = vlim;
-            if (ahead < 9.0) target = Math.min(target, 0.26 * Math.exp(0.028 * ahead) + 0.04); // hamuj wcześniej i mocniej przed ścianą
+            // Hamuj tylko tuż przed realną ścianą, nie przed samym zakrętem.
+            if (ahead < 4.5) target = Math.min(target, 0.22 * ahead + 0.15);
         } else {
             target = Math.min(target, 0.5);      // brak drogi: jedź prosto powoli, nie rzucaj się
             if (grace == 0 && ++noRoad > 40) {
@@ -427,7 +407,7 @@ public class AutoPilot {
         double dz2 = clamp(steerDead * (1.0 - 0.4 * Math.min(1.0, v)), steerDead * 0.5, steerDead); // przy większej prędkości mniejsza martwa strefa - szybsza korekta
         boolean left = pred < -dz2, right = pred > dz2;
         // Nie używamy cofania: unikamy gwałtownych zmian kierunku i reverse.
-        if (fwd) fwd = v < target && Math.abs(err) < 80f;
+        if (fwd) fwd = v < target && Math.abs(err) < 110f; // Pure-W: gaz prawie zawsze, nawet w umiarkowanym skręcie
 
         // utknięcie: gaz wciśnięty, a łódka stoi
         if (!back && fwd && v < 0.03 && grace == 0 && launch == 0) {
