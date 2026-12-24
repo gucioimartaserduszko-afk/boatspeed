@@ -7,8 +7,5 @@
   "key.boatspeed.auto": "Toggle AUTO (self-driving)",
   "key.boatspeed.configs": "Open Configs (saved routes)",
   "key.boatspeed.nextcfg": "Next saved route",
-  "key.boatspeed.bot": "Full auto",
-  "key.boatspeed.xmas": "Toggle Who Stole Christmas assist"
-,
-  "key.boatspeed.xmas_full_auto": "XMAS Full Auto (F8)"
+  "key.boatspeed.bot": "Full auto"
 }

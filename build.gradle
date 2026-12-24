@@ -26,7 +26,6 @@ if (flat) {
                 srcDirs = ['.']
                 include '*.java'
                 exclude 'BoatSpeedScreen.java' // stare menu (jeśli zostało w repo), nieużywane
-                exclude 'AutorynekServerPlugin.java' // plugin Bukkit po stronie serwera; nie należy do moda Fabric
             }
             resources {
                 srcDirs = []

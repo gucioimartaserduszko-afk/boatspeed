@@ -87,7 +87,7 @@ public class BoatSpeedMod implements ClientModInitializer {
     private static int lostTicks = 0;
     private static AbstractBoatEntity lastBoat = null;
 
-    private static KeyBinding openGui, openCfgGui, nextCfg, toggleSpeed, toggleRecord, toggleFollow, toggleAuto, toggleBot, toggleXmas, toggleXmasFullAuto;
+    private static KeyBinding openGui, openCfgGui, nextCfg, toggleSpeed, toggleRecord, toggleFollow, toggleAuto, toggleBot;
 
     @Override
     public void onInitializeClient() {
@@ -99,8 +99,6 @@ public class BoatSpeedMod implements ClientModInitializer {
         toggleFollow = reg("key.boatspeed.follow", GLFW.GLFW_KEY_UNKNOWN);
         toggleAuto = reg("key.boatspeed.auto", GLFW.GLFW_KEY_UNKNOWN);
         toggleBot = reg("key.boatspeed.bot", GLFW.GLFW_KEY_UNKNOWN);
-        toggleXmas = reg("key.boatspeed.xmas", GLFW.GLFW_KEY_UNKNOWN);
-        toggleXmasFullAuto = reg("key.boatspeed.xmas_full_auto", GLFW.GLFW_KEY_F8);
         cfgFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-configs.dat");
         setFile = FabricLoader.getInstance().getConfigDir().resolve("boatspeed-settings.properties");
         loadSettings();
@@ -404,13 +402,6 @@ public class BoatSpeedMod implements ClientModInitializer {
             AutoPilot.pidP = Math.max(0.3, Math.min(2.0, num(p, "autoPidP", AutoPilot.pidP)));
             AutoPilot.pidD = Math.max(0, Math.min(1.0, num(p, "autoPidD", AutoPilot.pidD)));
             AutoPilot.overtake = Math.max(0, Math.min(2.0, num(p, "autoOvertake", AutoPilot.overtake)));
-            XmasAssist.enabled = Boolean.parseBoolean(p.getProperty("xmasOn", "false"));
-            XmasAssist.showRole = Boolean.parseBoolean(p.getProperty("xmasRole", "true"));
-            XmasAssist.highlightGold = Boolean.parseBoolean(p.getProperty("xmasGold", "true"));
-            XmasAssist.npcSet = Boolean.parseBoolean(p.getProperty("xmasNpcSet", "false"));
-            XmasAssist.npcX = num(p, "xmasNpcX", 0);
-            XmasAssist.npcY = num(p, "xmasNpcY", 0);
-            XmasAssist.npcZ = num(p, "xmasNpcZ", 0);
             AutoPilot.maxSpeed = Math.max(0, Math.min(4, num(p, "autoMaxSpeed", AutoPilot.maxSpeed)));
             AutoPilot.steerDead = Math.max(1, Math.min(10, num(p, "steerDead", AutoPilot.steerDead)));
             AutoPilot.ignoreFloor = Boolean.parseBoolean(p.getProperty("ignoreFloor", "true"));
@@ -459,13 +450,6 @@ public class BoatSpeedMod implements ClientModInitializer {
             p.setProperty("autoPidP", String.valueOf(AutoPilot.pidP));
             p.setProperty("autoPidD", String.valueOf(AutoPilot.pidD));
             p.setProperty("autoOvertake", String.valueOf(AutoPilot.overtake));
-            p.setProperty("xmasOn", String.valueOf(XmasAssist.enabled));
-            p.setProperty("xmasRole", String.valueOf(XmasAssist.showRole));
-            p.setProperty("xmasGold", String.valueOf(XmasAssist.highlightGold));
-            p.setProperty("xmasNpcSet", String.valueOf(XmasAssist.npcSet));
-            p.setProperty("xmasNpcX", String.valueOf(XmasAssist.npcX));
-            p.setProperty("xmasNpcY", String.valueOf(XmasAssist.npcY));
-            p.setProperty("xmasNpcZ", String.valueOf(XmasAssist.npcZ));
             p.setProperty("autoMaxSpeed", String.valueOf(AutoPilot.maxSpeed));
             p.setProperty("steerDead", String.valueOf(AutoPilot.steerDead));
             p.setProperty("ignoreFloor", String.valueOf(AutoPilot.ignoreFloor));
@@ -488,12 +472,6 @@ public class BoatSpeedMod implements ClientModInitializer {
     private static void renderHud(DrawContext ctx, RenderTickCounter tc) {
         RaceHud.render(ctx, MinecraftClient.getInstance());
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (XmasAssist.fullAuto && mc.player != null && !mc.options.hudHidden) {
-            String autoText = "XMAS FULL AUTO | " + XmasAssist.status;
-            ctx.drawTextWithShadow(mc.textRenderer, autoText, 8, mc.getWindow().getScaledHeight() - 30, 0xFF66FF66);
-            ctx.drawTextWithShadow(mc.textRenderer, "Złoto na ziemi: " + XmasAssist.goldSeen,
-                    8, mc.getWindow().getScaledHeight() - 18, 0xFFFFDD44);
-        }
         if (mc.player == null || mc.options.hudHidden) return;
 
         String text;
@@ -540,12 +518,6 @@ public class BoatSpeedMod implements ClientModInitializer {
         while (toggleFollow.wasPressed()) toggleFollow();
         while (toggleAuto.wasPressed()) AutoPilot.toggle();
         while (toggleBot.wasPressed()) RaceBot.toggle();
-        while (toggleXmas.wasPressed()) XmasAssist.enabled = !XmasAssist.enabled;
-        while (toggleXmasFullAuto.wasPressed()) {
-            XmasAssist.fullAuto = !XmasAssist.fullAuto;
-            if (XmasAssist.fullAuto) XmasAssist.enabled = true;
-            msg(mc, "XMAS FULL AUTO: " + (XmasAssist.fullAuto ? "ON" : "OFF"));
-        }
 
         if (mc.player == null) {
             if (recording) stopRecording(mc);
@@ -555,8 +527,6 @@ public class BoatSpeedMod implements ClientModInitializer {
             return;
         }
         AutoLogin.tick(mc);
-        XmasAssist.tick(mc);
-        XmasAssist.fullAutoTick(mc);
         if (showTrail && showParticles && mc.world != null && (tickCounter++ & 1) == 0) spawnTrailParticles(mc);
         RaceBot.tick(mc);
         AbstractBoatEntity boat = currentBoat(mc);
