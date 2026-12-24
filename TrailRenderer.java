@@ -27,8 +27,10 @@ public class TrailRenderer {
         Box hb = RaceBot.highlight();
         List<BoatSpeedMod.Frame> wl = RaceBot.walkLine(mc);
         List<Box> gold = XmasAssist.goldBoxes(mc);
+        List<Box> grinches = XmasAssist.grinchBoxes(mc);
+        List<Box> npcs = XmasAssist.npcBoxes(mc);
         boolean trail = BoatSpeedMod.showTrail && (frames.size() >= 2 || auto.size() >= 2);
-        if (!trail && hb == null && wl.size() < 2 && gold.isEmpty()) return;
+        if (!trail && hb == null && wl.size() < 2 && gold.isEmpty() && grinches.isEmpty() && npcs.isEmpty()) return;
         VertexConsumerProvider consumers = ctx.consumers();
         if (consumers == null) return;
         MatrixStack ms = ctx.matrixStack();
@@ -43,6 +45,8 @@ public class TrailRenderer {
         line(vc, m, cam, wl, 255, 210, 60);            // linia do NPC (Full auto idzie do Wyścigów łódek)
         if (hb != null) box(vc, m, cam, hb, 255, 210, 60);
         for (Box g : gold) box(vc, m, cam, g, 255, 221, 0);
+        for (Box g : grinches) box(vc, m, cam, g, 55, 255, 70);
+        for (Box n : npcs) box(vc, m, cam, n, 40, 255, 100);
     }
 
     private static void quad(VertexConsumer b, Matrix4f m, float x1, float y1, float z1, float x2, float y2, float z2,

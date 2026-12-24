@@ -489,8 +489,10 @@ public class BoatSpeedMod implements ClientModInitializer {
         RaceHud.render(ctx, MinecraftClient.getInstance());
         MinecraftClient mc = MinecraftClient.getInstance();
         if (XmasAssist.fullAuto && mc.player != null && !mc.options.hudHidden) {
-            String autoText = "XMAS FULL AUTO  |  " + (XmasAssist.fleeing ? "UCIEKAM PRZED GRINCHEM" : "AKTYWNY");
-            ctx.drawTextWithShadow(mc.textRenderer, autoText, 8, mc.getWindow().getScaledHeight() - 18, 0xFF66FF66);
+            String autoText = "XMAS FULL AUTO | " + XmasAssist.status;
+            ctx.drawTextWithShadow(mc.textRenderer, autoText, 8, mc.getWindow().getScaledHeight() - 30, 0xFF66FF66);
+            ctx.drawTextWithShadow(mc.textRenderer, "Złoto na ziemi: " + XmasAssist.goldSeen,
+                    8, mc.getWindow().getScaledHeight() - 18, 0xFFFFDD44);
         }
         if (mc.player == null || mc.options.hudHidden) return;
 

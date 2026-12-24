@@ -448,7 +448,7 @@ public class ShootersScreen extends Screen {
                     l.add(toggle("Pokaż rolę", () -> "", () -> XmasAssist.showRole, v -> XmasAssist.showRole = v));
                     l.add(toggle("Podświetl złoto", () -> XmasAssist.goldSeen + " w pobliżu",
                             () -> XmasAssist.highlightGold, v -> XmasAssist.highlightGold = v));
-                    l.add(toggle("XMAS FULL AUTO (F8)", () -> XmasAssist.fleeing ? "uciekam przed podejrzanym Grinchem" : "automatyczna ucieczka mieszkańca",
+                    l.add(toggle("XMAS FULL AUTO (F8)", () -> XmasAssist.status,
                             () -> XmasAssist.fullAuto, v -> { XmasAssist.fullAuto = v; if (v) XmasAssist.enabled = true; }));
                     l.add(toggle("Ustaw NPC", () -> XmasAssist.npcSet ? "zapisany" : "stań przy NPC i kliknij",
                             () -> false, v -> XmasAssist.setNpc(net.minecraft.client.MinecraftClient.getInstance())));
