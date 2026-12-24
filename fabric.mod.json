@@ -1,13 +1,22 @@
 {
   "schemaVersion": 1,
-  "id": "boatspeed",
-  "version": "${version}",
-  "name": "Boat Speed",
-  "description": "Boat speed, record and follow.",
+  "id": "speedboatauto",
+  "version": "5.0.0",
+  "name": "AutoBoat Quantum Line",
+  "description": "Predictive ice-boat racing controller with NPC right-click start, acceleration-aware steering, track-wide speed planning, and optional boost-item use.",
+  "authors": [
+    "SpeedboatAuto"
+  ],
+  "contact": {},
+  "license": "MIT",
   "environment": "client",
-  "entrypoints": { "client": ["pl.boatspeed.BoatSpeedMod"] },
+  "entrypoints": {
+    "client": [
+      "com.speedboatauto.SpeedboatAutoMod"
+    ]
+  },
   "depends": {
-    "fabricloader": ">=0.16.10",
+    "fabricloader": ">=0.16.14",
     "minecraft": "~1.21.4",
     "java": ">=21",
     "fabric-api": "*"
